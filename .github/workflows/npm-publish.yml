@@ -1,0 +1,50 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # required for npm Trusted Publishing (OIDC)
+    env:
+      HUSKY: 0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24 # Trusted Publishing needs npm >= 11.5.1
+          registry-url: https://registry.npmjs.org
+          scope: '@t-rex-network'
+
+      - name: Install dependencies
+        run: forge soldeer install
+
+      # Only the modules and what they import: the test helpers, mocks and scripts stay out of `out/`,
+      # so the package ships no test artifact.
+      - name: Build contracts
+        run: forge build contracts
+
+      - name: Set version from release tag
+        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version --ignore-scripts
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+
+      - name: List package contents
+        run: npm pack --dry-run --ignore-scripts
+
+      # Authenticates via OIDC (Trusted Publisher configured on npmjs.com); no NPM_TOKEN needed.
+      - name: Publish to npm
+        run: npm publish --ignore-scripts --provenance --tag ${{ github.event.release.prerelease && 'beta' || 'latest' }}
