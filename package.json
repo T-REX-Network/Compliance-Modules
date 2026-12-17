@@ -1,0 +1,31 @@
+{
+  "name": "@t-rex-network/compliance-modules",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The compliance modules of T-REX v5: rules about who may hold or move an ERC-3643 token, ready to bind to a ModularCompliance.",
+  "scripts": {
+    "prepare": "husky || true && forge soldeer install",
+    "build": "forge build",
+    "format": "forge fmt --check",
+    "format:fix": "forge fmt",
+    "lint": "forge lint",
+    "test": "forge test --gas-report",
+    "coverage": "forge coverage --no-match-coverage \"(test|dependencies|scripts)\"",
+    "coverage:report": "mkdir -p coverage && forge coverage --no-match-coverage \"(test|dependencies|scripts)\" --report lcov --report-file coverage/lcov.info && genhtml coverage/lcov.info -o coverage/report --branch-coverage",
+    "clean": "forge clean"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/T-REX-Network/Compliance-Modules.git"
+  },
+  "author": "Digital Asset Operational Services ISAC Ltd. (https://www.t-rex.network)",
+  "license": "GPL-3.0-or-later",
+  "bugs": {
+    "url": "https://github.com/T-REX-Network/Compliance-Modules/issues"
+  },
+  "homepage": "https://github.com/T-REX-Network/Compliance-Modules#readme",
+  "devDependencies": {
+    "@commitlint/cli": "^19.5.0",
+    "husky": "^9.1.6"
+  }
+}
