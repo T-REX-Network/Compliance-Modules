@@ -1,17 +1,42 @@
 {
   "name": "@t-rex-network/compliance-modules",
-  "version": "0.1.0",
-  "private": true,
+  "version": "1.0.0-beta1",
   "description": "The compliance modules of T-REX v5: rules about who may hold or move an ERC-3643 token, ready to bind to a ModularCompliance.",
+  "publishConfig": {
+    "access": "public"
+  },
+  "directories": {
+    "doc": "docs",
+    "test": "test"
+  },
+  "files": [
+    "contracts",
+    "out",
+    "!out/build-info",
+    "NOTICE.md"
+  ],
+  "keywords": [
+    "t-rex",
+    "trex-network",
+    "erc3643",
+    "compliance",
+    "compliance-modules",
+    "onchainid",
+    "security-tokens",
+    "rwa",
+    "ethereum",
+    "solidity",
+    "smart-contracts"
+  ],
   "scripts": {
     "prepare": "husky || true && forge soldeer install",
     "build": "forge build",
     "format": "forge fmt --check",
     "format:fix": "forge fmt",
-    "lint": "forge lint",
+    "lint": "forge lint contracts scripts",
     "test": "forge test --gas-report",
     "coverage": "forge coverage --no-match-coverage \"(test|dependencies|scripts)\"",
-    "coverage:report": "mkdir -p coverage && forge coverage --no-match-coverage \"(test|dependencies|scripts)\" --report lcov --report-file coverage/lcov.info && genhtml coverage/lcov.info -o coverage/report --branch-coverage",
+    "coverage:report": "mkdir -p coverage && forge coverage --no-match-coverage \"(test|dependencies|scripts)\" --report lcov --report-file coverage/lcov.info && genhtml coverage/lcov.info -o coverage/report --branch-coverage && open coverage/report/index.html",
     "clean": "forge clean"
   },
   "repository": {
