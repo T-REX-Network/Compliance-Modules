@@ -1,0 +1,61 @@
+[profile.default]
+src = "contracts"
+out = "out"
+script = "scripts"
+test = "test"
+libs = ["dependencies"]
+
+# The compiler settings are the ones T-REX 5.0.2 builds with, so a module compiled here has the
+# bytecode it had in the T-REX repository.
+solc_version = "0.8.30"
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+evm_version = "cancun"
+
+# Bytecode metadata: don't append the CBOR-encoded metadata (and its IPFS/swarm hash) to the
+# runtime bytecode. The deployed bytecode then depends only on the compiled code, not on comments,
+# file paths or formatting, which keeps builds reproducible and makes the deployed modules listed
+# in `deployments/` easy to verify.
+cbor_metadata = false
+bytecode_hash = "none"
+
+[profile.default.fuzz]
+runs = 2000
+
+[profile.default.invariant]
+runs = 256
+depth = 64
+fail_on_revert = false
+call_override = false
+
+[profile.default.fmt]
+sort_imports = true
+contract_new_lines = true
+bracket_spacing = true
+
+[profile.default.lint]
+lint_on_build = true
+ignore = ["test/**/*.sol"]
+# Same exclusions as T-REX, whose naming the modules follow.
+exclude_lints = ["mixed-case-function", "mixed-case-variable", "pascal-case-struct"]
+
+[soldeer]
+# remappings.txt is written by hand: it also redirects the root-relative imports inside the T-REX
+# dependency (see the comment in CONTRIBUTING.md, "Dependencies").
+remappings_regenerate = false
+
+[dependencies]
+forge-std = { version = "1.16.2", git = "https://github.com/foundry-rs/forge-std.git", tag = "v1.16.2" }
+"@openzeppelin-contracts" = { version = "5.7.0", git = "https://github.com/OpenZeppelin/openzeppelin-contracts.git", tag = "v5.7.0" }
+"@openzeppelin-contracts-upgradeable" = { version = "5.7.0", git = "https://github.com/OpenZeppelin/openzeppelin-contracts-upgradeable.git", tag = "v5.7.0" }
+# ONCHAINID's smart account is built on OpenZeppelin's account contracts, at the commit ONCHAINID pins.
+"@openzeppelin-accounts" = { version = "0.0.0-4ceb836d", git = "https://github.com/OpenZeppelin/openzeppelin-accounts.git", rev = "4ceb836dc0672018cd91ebe792d9fb500a284ab3" }
+# T-REX v5: the compliance, the module interface and the module base contracts.
+t-rex = { version = "5.0.2", git = "https://github.com/T-REX-Network/T-REX.git", tag = "5.0.2" }
+# ONCHAINID v3.1, beta release. Repin to the `3.1.0` tag once it is cut.
+onchain-id = { version = "3.1.0-beta2", git = "https://github.com/T-REX-Network/ONCHAINID.git", tag = "3.1.0-beta2" }
+
+[rpc_endpoints]
+ethereum = "https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}"
+baseSepolia = "https://base-sepolia.g.alchemy.com/v2/${ALCHEMY_KEY}"

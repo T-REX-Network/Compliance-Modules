@@ -1,0 +1,20 @@
+# Foundry
+dependencies/
+out/
+cache/
+broadcast/
+coverage/
+lcov.info
+
+# Node (commit hooks only)
+node_modules/
+
+# Environment variables
+.env
+.env.local
+
+# IDEs and OS
+.idea/
+.vscode/
+.DS_Store
+.claude/
