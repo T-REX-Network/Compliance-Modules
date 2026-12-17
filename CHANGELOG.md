@@ -1,0 +1,23 @@
+# Change Log
+All notable changes to this project will be documented in this file.
+
+## [1.0.0-beta1]
+
+### Added
+
+- **The compliance modules move out of T-REX.** `MaxBalancePerIdentityModule`, `SpenderVerificationModule` and
+  `SpenderWhitelistModule` come from T-REX 5.0.2, with their tests and `scripts/DeployComplianceModules.s.sol`.
+  Only their import paths change: the compliance, `IModule` and `AbstractModuleUpgradeable` are imported from the
+  T-REX dependency as `@trex/contracts/...`. Creation code, runtime code and ABI are identical to the T-REX 5.0.2
+  build, so a module already deployed from T-REX is the same code.
+- Built against T-REX 5.0.2, ONCHAINID 3.1.0-beta2 and OpenZeppelin Contracts 5.7.0, with solc 0.8.30, EVM
+  `cancun` and the optimizer at 200 runs, as T-REX 5.0.2.
+- `deployments/`: the addresses of the deployed modules, one file per network. Empty in this release.
+- npm package `@t-rex-network/compliance-modules`: the sources under `contracts/` and the Foundry artifacts
+  (ABI and bytecode) under `out/`.
+
+### Changed
+
+- The T-REX test suite the tests run on (`test/helpers`) deploys ONCHAINID 3.1: IdentityFactory,
+  ReputationRegistry and ERC734Validator sit behind ERC-1967 proxies, the claim issuer surface is `revokeClaim`,
+  `isClaimRevoked` and `removeClaimFrom`, and the ERC-734 getters are served by the identity itself.
