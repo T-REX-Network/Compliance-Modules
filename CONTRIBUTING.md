@@ -79,6 +79,18 @@ We use [Gitmoji](https://gitmoji.dev/), as T-REX does: the emoji says what kind 
 One line, informal, saying what the change does. [commitlint](https://commitlint.js.org/) enforces it through
 the `commit-msg` hook; run `npm install` once to activate the hooks. Set `HUSKY=0` to skip them.
 
+## Releasing
+
+A GitHub release publishes the package to npm, through `.github/workflows/npm-publish.yml`:
+
+- the release tag is the version (`1.0.0` or `v1.0.0`); the workflow writes it into `package.json` before
+  publishing, so the version in the repository does not have to match;
+- a release marked as pre-release goes to the `beta` dist-tag, any other to `latest`;
+- the workflow authenticates to npm through trusted publishing (OIDC): no npm token is stored in the repository,
+  and the package carries a provenance attestation pointing at the workflow run that built it.
+
+Before tagging, move the changes into a new section of `CHANGELOG.md`.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the GNU General Public License v3.0,
