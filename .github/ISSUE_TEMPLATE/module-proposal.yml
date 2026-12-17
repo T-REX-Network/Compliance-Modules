@@ -1,0 +1,49 @@
+name: Module proposal
+description: Propose a compliance module that does not exist yet
+title: "Module proposal: "
+labels: ["module proposal"]
+body:
+  - type: textarea
+    id: rule
+    attributes:
+      label: The rule
+      description: What the module enforces, in one or two sentences.
+      placeholder: No more than 100 holders per country.
+    validations:
+      required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: Who needs it
+      description: The use case or the regulation behind it, and why an existing module does not cover it.
+    validations:
+      required: true
+  - type: checkboxes
+    id: types
+    attributes:
+      label: Module type
+      description: See docs/writing-a-module.md. Leave empty if unsure.
+      options:
+        - label: RULE (limits the amount that may move)
+        - label: SPENDER (decides who may spend an allowance)
+        - label: TRACKER (records movements after they happen)
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings
+      description: What the issuer configures per token, and what the module has to remember.
+  - type: textarea
+    id: cross-chain
+    attributes:
+      label: Cross-chain behaviour
+      description: How the rule should apply to a cross-chain validation, if it differs from a native transfer.
+  - type: dropdown
+    id: contribution
+    attributes:
+      label: Will you write it?
+      options:
+        - "Yes, I will open a pull request"
+        - "With help"
+        - "No, this is a request"
+    validations:
+      required: true
