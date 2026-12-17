@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  ALCHEMY_KEY: ${{ secrets.ALCHEMY_KEY }}
+  HUSKY: 0
+
+jobs:
+  check:
+    name: Foundry project
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: Install dependencies
+        run: forge soldeer install
+
+      - name: Show Forge version
+        run: forge --version
+
+      - name: Check formatting
+        run: forge fmt --check
+        id: fmt
+
+      # Use `_msgData()`, not raw `msg.data`, to stay ERC-2771 safe, as T-REX does.
+      - name: Check no raw msg.data in contracts
+        run: "! grep -rn 'msg\\.data' contracts/"
+        id: msg-data
+
+      # Fails if a module exceeds EIP-170 (runtime) or EIP-3860 (initcode).
+      - name: Run build
+        run: forge build --sizes contracts
+        id: build
+
+      - name: Run linter
+        run: forge lint contracts scripts
+        id: lint
+
+      - name: Run tests
+        run: forge test
+        id: test
+
+      - name: Run coverage
+        run: forge coverage --no-match-coverage "(test|dependencies|scripts)"
+        id: coverage
+
+  deployments:
+    name: Deployment registry
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      # Every file of the registry parses, and every address in it is a 20-byte hex address.
+      - name: Check the registry
+        run: |
+          for file in deployments/*.json; do
+            jq -e '
+              (.chainId | type == "number")
+              and (.modules | type == "object")
+              and ([.modules[] | .proxy, .implementation] | all(test("^0x[0-9a-fA-F]{40}$")))
+            ' "$file" > /dev/null || { echo "::error file=$file::invalid deployment registry file"; exit 1; }
+          done
