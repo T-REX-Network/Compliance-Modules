@@ -1,5 +1,21 @@
 # T-REX Compliance Modules
 
+![GitHub](https://img.shields.io/github/license/T-REX-Network/Compliance-Modules?color=green)
+![GitHub release (latest by date)](https://img.shields.io/github/v/release/T-REX-Network/Compliance-Modules)
+![npm](https://img.shields.io/npm/v/@t-rex-network/compliance-modules)
+![GitHub Workflow Status (branch)](https://img.shields.io/github/actions/workflow/status/T-REX-Network/Compliance-Modules/test.yml?branch=main)
+![GitHub Release Date](https://img.shields.io/github/release-date/T-REX-Network/Compliance-Modules)
+
+---
+
+<br><br>
+
+<p align="center">
+  <img src="./docs/img/T-REX.png" width="150" title="t-rex">
+</p>
+
+## Overview
+
 The compliance modules of [T-REX](https://github.com/T-REX-Network/T-REX) v5, in one place.
 
 A compliance module is a rule about who may hold or move an [ERC-3643](https://eips.ethereum.org/EIPS/eip-3643)
@@ -63,8 +79,34 @@ hooks (commit message check, `forge fmt --check`).
 ├── test/helpers/        # the T-REX suite the tests run against
 ├── scripts/             # deployment scripts
 ├── deployments/         # deployed addresses, per network
-└── docs/                # how to write a module
+├── docs/                # how to write a module
+└── CHANGELOG.md
 ```
+
+## Using the package
+
+```bash
+npm install @t-rex-network/compliance-modules
+```
+
+The package holds the sources under `contracts/modules/` and the Foundry artifacts, ABI and bytecode, under
+`out/<Module>.sol/<Module>.json`. To compile against the sources, install the T-REX, ONCHAINID and OpenZeppelin
+packages next to it and map the import prefixes the sources use:
+
+```bash
+npm install @t-rex-network/t-rex@5.0.2 @t-rex-network/onchainid@3.1.0-beta2 \
+  @openzeppelin/contracts@5.7.0 @openzeppelin/contracts-upgradeable@5.7.0
+```
+
+```
+@t-rex-network/compliance-modules/=node_modules/@t-rex-network/compliance-modules/
+@trex/=node_modules/@t-rex-network/t-rex/
+@onchain-id/solidity/=node_modules/@t-rex-network/onchainid/
+@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/
+@openzeppelin/contracts-upgradeable/=node_modules/@openzeppelin/contracts-upgradeable/
+```
+
+A release marked as pre-release on GitHub is published under the `beta` dist-tag, any other under `latest`.
 
 ## Proposing a module
 
