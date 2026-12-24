@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - `LockupModule`: locks an amount per identity until a release date, over every wallet and every chain.
 - `MaxSentPerWindowModule`: caps what one identity sends to others in a fixed window that opens with its first
   transfer. A cross-chain movement counts when it settles.
+- `IdentityBlocklistModule`: blocks an identity from sending and receiving, on every wallet it has.
 
 ## [1.0.0-beta1]
 

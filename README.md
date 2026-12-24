@@ -37,6 +37,7 @@ compliance, the module interface (`IModule`) and the base contract every module 
 | [`HolderLimitModule`](./contracts/modules/HolderLimitModule.sol) | `RULE`, `TRACKER` | Caps how many identities may own the token at once. Binds only while the token has no supply. |
 | [`LockupModule`](./contracts/modules/LockupModule.sol) | `RULE` | Keeps an amount of an identity's tokens from being sold before a release date. |
 | [`MaxSentPerWindowModule`](./contracts/modules/MaxSentPerWindowModule.sol) | `RULE`, `TRACKER` | Caps what one identity may send to others within a window of time. |
+| [`IdentityBlocklistModule`](./contracts/modules/IdentityBlocklistModule.sol) | `RULE` | Refuses transfers and mints that involve an identity the issuer has blocked, on every wallet it has. |
 
 The three types (`RULE`, `SPENDER`, `TRACKER`) and everything else needed to write a module are explained in
 [docs/writing-a-module.md](./docs/writing-a-module.md).
