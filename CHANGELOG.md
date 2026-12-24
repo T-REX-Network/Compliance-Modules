@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 
 - `SupplyLimitModule`: caps the outstanding supply, every chain included. It reads `totalSupply` from the token bound
   to the compliance, so it binds to a live token with nothing to set up but its cap.
+- `HolderLimitModule`: caps how many identities own the token, whatever the number of wallets. It binds only while the
+  token has no supply, and refuses a cross-chain validation toward an identity that owns nothing.
 
 ## [1.0.0-beta1]
 

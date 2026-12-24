@@ -34,6 +34,7 @@ compliance, the module interface (`IModule`) and the base contract every module 
 | [`SpenderVerificationModule`](./contracts/modules/SpenderVerificationModule.sol) | `SPENDER` | Requires the spender of a `transferFrom`, or the spender named on a cross-chain validation, to be a wallet the token's registry admits. |
 | [`SpenderWhitelistModule`](./contracts/modules/SpenderWhitelistModule.sol) | `SPENDER` | Restricts `transferFrom`, and the spender a validation may name, to an allowlist of operators chosen by the issuer. |
 | [`SupplyLimitModule`](./contracts/modules/SupplyLimitModule.sol) | `RULE` | Caps how many tokens may exist at once, every chain included. A burn gives its room back. |
+| [`HolderLimitModule`](./contracts/modules/HolderLimitModule.sol) | `RULE`, `TRACKER` | Caps how many identities may own the token at once. Binds only while the token has no supply. |
 
 The three types (`RULE`, `SPENDER`, `TRACKER`) and everything else needed to write a module are explained in
 [docs/writing-a-module.md](./docs/writing-a-module.md).
