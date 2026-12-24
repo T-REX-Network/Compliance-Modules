@@ -128,8 +128,9 @@ no cap could reach them. Only a token whose registry has eligibility checks disa
 ## Two rules a module must follow
 
 **A module never calls another module.** It talks to the compliance and to the token's identity registry,
-and nothing else. A module that needs a fact nobody publishes keeps it itself, in its own storage, and
-updates it in its tracker actions.
+and nothing else, except for one read: the token's `totalSupply`, which the compliance does not publish. A
+module that needs a fact nobody publishes keeps it itself, in its own storage, and updates it in its tracker
+actions.
 
 **Record before you call out.** A module that keeps a counter must write it before any external call and
 rely on the transaction reverting to undo it. The token guards its own reentrancy; that guard does not

@@ -1,6 +1,21 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `SupplyLimitModule`: caps the outstanding supply, every chain included. It reads `totalSupply` from the token bound
+  to the compliance, so it binds to a live token with nothing to set up but its cap.
+- `HolderLimitModule`: caps how many identities own the token, whatever the number of wallets. It binds only while the
+  token has no supply, and refuses a cross-chain validation toward an identity that owns nothing.
+- `LockupModule`: locks an amount per identity until a release date, over every wallet and every chain.
+- `MaxSentPerWindowModule`: caps what one identity sends to others in a fixed window that opens with its first
+  transfer. A cross-chain movement counts when it settles.
+- `IdentityBlocklistModule`: blocks an identity from sending and receiving, on every wallet it has.
+- `CheckpointModule` and its interface `ICheckpointModule`: record dates taken by the compliance owner, and what each
+  identity owned at each of them, for a contract that pays a dividend or a coupon.
+
 ## [1.0.0-beta1]
 
 ### Added

@@ -33,6 +33,12 @@ compliance, the module interface (`IModule`) and the base contract every module 
 | [`MaxBalancePerIdentityModule`](./contracts/modules/MaxBalancePerIdentityModule.sol) | `RULE` | Caps what one identity may own, over every wallet and every chain. |
 | [`SpenderVerificationModule`](./contracts/modules/SpenderVerificationModule.sol) | `SPENDER` | Requires the spender of a `transferFrom`, or the spender named on a cross-chain validation, to be a wallet the token's registry admits. |
 | [`SpenderWhitelistModule`](./contracts/modules/SpenderWhitelistModule.sol) | `SPENDER` | Restricts `transferFrom`, and the spender a validation may name, to an allowlist of operators chosen by the issuer. |
+| [`SupplyLimitModule`](./contracts/modules/SupplyLimitModule.sol) | `RULE` | Caps how many tokens may exist at once, every chain included. A burn gives its room back. |
+| [`HolderLimitModule`](./contracts/modules/HolderLimitModule.sol) | `RULE`, `TRACKER` | Caps how many identities may own the token at once. Binds only while the token has no supply. |
+| [`LockupModule`](./contracts/modules/LockupModule.sol) | `RULE` | Keeps an amount of an identity's tokens from being sold before a release date. |
+| [`MaxSentPerWindowModule`](./contracts/modules/MaxSentPerWindowModule.sol) | `RULE`, `TRACKER` | Caps what one identity may send to others within a window of time. |
+| [`IdentityBlocklistModule`](./contracts/modules/IdentityBlocklistModule.sol) | `RULE` | Refuses transfers and mints that involve an identity the issuer has blocked, on every wallet it has. |
+| [`CheckpointModule`](./contracts/modules/CheckpointModule.sol) | `TRACKER` | Remembers what every identity owned at a record date, for a dividend or a coupon paid later. Read through [`ICheckpointModule`](./contracts/interfaces/ICheckpointModule.sol). |
 
 The three types (`RULE`, `SPENDER`, `TRACKER`) and everything else needed to write a module are explained in
 [docs/writing-a-module.md](./docs/writing-a-module.md).
