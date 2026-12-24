@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
   to the compliance, so it binds to a live token with nothing to set up but its cap.
 - `HolderLimitModule`: caps how many identities own the token, whatever the number of wallets. It binds only while the
   token has no supply, and refuses a cross-chain validation toward an identity that owns nothing.
+- `LockupModule`: locks an amount per identity until a release date, over every wallet and every chain.
 
 ## [1.0.0-beta1]
 
