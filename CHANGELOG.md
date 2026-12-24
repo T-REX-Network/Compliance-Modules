@@ -10,6 +10,8 @@ All notable changes to this project will be documented in this file.
 - `HolderLimitModule`: caps how many identities own the token, whatever the number of wallets. It binds only while the
   token has no supply, and refuses a cross-chain validation toward an identity that owns nothing.
 - `LockupModule`: locks an amount per identity until a release date, over every wallet and every chain.
+- `MaxSentPerWindowModule`: caps what one identity sends to others in a fixed window that opens with its first
+  transfer. A cross-chain movement counts when it settles.
 
 ## [1.0.0-beta1]
 
