@@ -13,6 +13,8 @@ All notable changes to this project will be documented in this file.
 - `MaxSentPerWindowModule`: caps what one identity sends to others in a fixed window that opens with its first
   transfer. A cross-chain movement counts when it settles.
 - `IdentityBlocklistModule`: blocks an identity from sending and receiving, on every wallet it has.
+- `CheckpointModule` and its interface `ICheckpointModule`: record dates taken by the compliance owner, and what each
+  identity owned at each of them, for a contract that pays a dividend or a coupon.
 
 ## [1.0.0-beta1]
 

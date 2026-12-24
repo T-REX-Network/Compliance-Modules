@@ -38,6 +38,7 @@ compliance, the module interface (`IModule`) and the base contract every module 
 | [`LockupModule`](./contracts/modules/LockupModule.sol) | `RULE` | Keeps an amount of an identity's tokens from being sold before a release date. |
 | [`MaxSentPerWindowModule`](./contracts/modules/MaxSentPerWindowModule.sol) | `RULE`, `TRACKER` | Caps what one identity may send to others within a window of time. |
 | [`IdentityBlocklistModule`](./contracts/modules/IdentityBlocklistModule.sol) | `RULE` | Refuses transfers and mints that involve an identity the issuer has blocked, on every wallet it has. |
+| [`CheckpointModule`](./contracts/modules/CheckpointModule.sol) | `TRACKER` | Remembers what every identity owned at a record date, for a dividend or a coupon paid later. Read through [`ICheckpointModule`](./contracts/interfaces/ICheckpointModule.sol). |
 
 The three types (`RULE`, `SPENDER`, `TRACKER`) and everything else needed to write a module are explained in
 [docs/writing-a-module.md](./docs/writing-a-module.md).

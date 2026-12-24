@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: GPL-3.0
+//
+//                                             :+#####%%%%%%%%%%%%%%+
+//                                         .-*@@@%+.:+%@@@@@%%#***%@@%=
+//                                     :=*%@@@#=.      :#@@%       *@@@%=
+//                       .-+*%@%*-.:+%@@@@@@+.     -*+:  .=#.       :%@@@%-
+//                   :=*@@@@%%@@@@@@@@@%@@@-   .=#@@@%@%=             =@@@@#.
+//             -=+#%@@%#*=:.  :%@@@@%.   -*@@#*@@@@@@@#=:-              *@@@@+
+//            =@@%=:.     :=:   *@@@@@%#-   =%*%@@@@#+-.        =+       :%@@@%-
+//           -@@%.     .+@@@     =+=-.         @@#-           +@@@%-       =@@@@%:
+//          :@@@.    .+@@#%:                   :    .=*=-::.-%@@@+*@@=       +@@@@#.
+//          %@@:    +@%%*                         =%@@@@@@@@@@@#.  .*@%-       +@@@@*.
+//         #@@=                                .+@@@@%:=*@@@@@-      :%@%:      .*@@@@+
+//        *@@*                                +@@@#-@@%-:%@@*          +@@#.      :%@@@@-
+//       -@@%           .:-=++*##%%%@@@@@@@@@@@@*. :@+.@@@%:            .#@@+       =@@@@#:
+//      .@@@*-+*#%%%@@@@@@@@@@@@@@@@%%#**@@%@@@.   *@=*@@#                :#@%=      .#@@@@#-
+//      -%@@@@@@@@@@@@@@@*+==-:-@@@=    *@# .#@*-=*@@@@%=                 -%@@@*       =@@@@@%-
+//         -+%@@@#.   %@%%=   -@@:+@: -@@*    *@@*-::                   -%@@%=.         .*@@@@@#
+//            *@@@*  +@* *@@##@@-  #@*@@+    -@@=          .         :+@@@#:           .-+@@@%+-
+//             +@@@%*@@:..=@@@@*   .@@@*   .#@#.       .=+-       .=%@@@*.         :+#@@@@*=:
+//              =@@@@%@@@@@@@@@@@@@@@@@@@@@@%-      :+#*.       :*@@@%=.       .=#@@@@%+:
+//               .%@@=                 .....    .=#@@+.       .#@@@*:       -*%@@@@%+.
+//                 +@@#+===---:::...         .=%@@*-         +@@@+.      -*@@@@@%+.
+//                  -@@@@@@@@@@@@@@@@@@@@@@%@@@@=          -@@@+      -#@@@@@#=.
+//                    ..:::---===+++***###%%%@@@#-       .#@@+     -*@@@@@#=.
+//                                           @@@@@@+.   +@@*.   .+@@@@@%=.
+//                                          -@@@@@=   =@@%:   -#@@@@%+.
+//                                          +@@@@@. =@@@=  .+@@@@@*:
+//                                          #@@@@#:%@@#. :*@@@@#-
+//                                          @@@@@%@@@= :#@@@@+.
+//                                         :@@@@@@@#.:#@@@%-
+//                                         +@@@@@@-.*@@@*:
+//                                         #@@@@#.=@@@+.
+//                                         @@@@+-%@%=
+//                                        :@@@#%@%=
+//                                        +@@@@%-
+//                                        :#%%=
+//
+
+// T-REX Smart Contracts
+// The ERC-3643 token suite of the T-REX ecosystem.
+//
+// Copyright (C) 2026 Digital Asset Operational Services ISAC Ltd. ("T-REX Network")
+//
+// This file is part of the T-REX smart contract suite.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+pragma solidity 0.8.30;
+
+import { MovementKindLib } from "@trex/contracts/compliance/modular/MovementKindLib.sol";
+import { IModule } from "@trex/contracts/compliance/modular/modules/IModule.sol";
+import { ErrorsLib } from "@trex/contracts/libraries/ErrorsLib.sol";
+import { ICheckpointModule } from "contracts/interfaces/ICheckpointModule.sol";
+import { CheckpointModule } from "contracts/modules/CheckpointModule.sol";
+
+import { IERC165 } from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
+
+import { ModuleSuiteTest } from "test/helpers/ModuleSuiteTest.sol";
+
+contract CheckpointModuleTest is ModuleSuiteTest {
+
+    CheckpointModule internal checkpointModule;
+
+    function setUp() public override {
+        super.setUp();
+        checkpointModule = CheckpointModule(module);
+        _mint(alice, 100);
+        _mint(bob, 50);
+        _bindModule();
+    }
+
+    // ==== takeCheckpoint Tests ====
+
+    function test_takeCheckpoint_Success_WhenTheTokenAlreadyCirculates() public {
+        assertEq(checkpointModule.latestCheckpointOf(address(boundCompliance)), 0);
+        vm.expectEmit(module);
+        emit ICheckpointModule.CheckpointTaken(address(boundCompliance), 1, 150);
+
+        uint256 checkpointId = _takeCheckpoint();
+
+        assertEq(checkpointId, 1);
+        (uint256 takenAt, uint256 totalSupply) = checkpointModule.checkpointOf(address(boundCompliance), checkpointId);
+        assertEq(takenAt, block.timestamp);
+        assertEq(totalSupply, 150);
+        _assertPositionsAt(checkpointId, 100, 50, 0);
+    }
+
+    function test_takeCheckpoint_RevertWhen_CalledDirectly() public {
+        vm.prank(deployer);
+        vm.expectRevert(ErrorsLib.OnlyBoundComplianceCanCall.selector);
+        checkpointModule.takeCheckpoint();
+    }
+
+    function test_takeCheckpoint_RevertWhen_TheCallerIsNotTheOwner() public {
+        vm.prank(another);
+        vm.expectRevert(abi.encodeWithSignature("AccessManagedUnauthorized(address)", another));
+        boundCompliance.callModuleFunction(abi.encodeCall(ICheckpointModule.takeCheckpoint, ()), module);
+    }
+
+    function test_supportsInterface_Success_WhenAPayerLooksForCheckpoints() public view {
+        assertTrue(IERC165(module).supportsInterface(type(ICheckpointModule).interfaceId));
+    }
+
+    // ==== Every movement after a checkpoint ====
+
+    function test_transfer_Success_WhenTheCheckpointKeepsTheOldPositions() public {
+        uint256 checkpointId = _takeCheckpoint();
+
+        _transfer(alice, charlie, 100);
+        _transfer(charlie, bob, 30);
+
+        _assertPositionsAt(checkpointId, 100, 50, 0);
+    }
+
+    function test_mintAndBurn_Success_WhenTheCheckpointKeepsTheOldSupply() public {
+        uint256 checkpointId = _takeCheckpoint();
+
+        _mint(alice, 7);
+        _mint(charlie, 9);
+        _burn(bob, 50);
+
+        _assertPositionsAt(checkpointId, 100, 50, 0);
+        (, uint256 totalSupply) = checkpointModule.checkpointOf(address(boundCompliance), checkpointId);
+        assertEq(totalSupply, 150);
+    }
+
+    function test_forcedTransfer_Success_WhenTheCheckpointKeepsTheOldPositions() public {
+        uint256 checkpointId = _takeCheckpoint();
+
+        _forceTransfer(alice, charlie, 40);
+
+        _assertPositionsAt(checkpointId, 100, 50, 0);
+    }
+
+    /// @notice The investor is paid, not the wallet: the position is the same before and after a recovery.
+    function test_recoveryAddress_Success_WhenTheInvestorKeepsTheirEntitlement() public {
+        uint256 checkpointId = _takeCheckpoint();
+
+        vm.prank(agent);
+        token.recoveryAddress(alice, makeAddr("aliceNew"), address(aliceIdentity));
+        _transfer(makeAddr("aliceNew"), bob, 100);
+
+        _assertPositionsAt(checkpointId, 100, 50, 0);
+    }
+
+    function test_transfer_Success_WhenARelocationChangesNothing() public {
+        uint256 checkpointId = _takeCheckpoint();
+        address aliceSecond = _registerSecondWallet(aliceIdentity, "aliceSecond");
+
+        _transfer(alice, aliceSecond, 60);
+        _assertPositionsAt(checkpointId, 100, 50, 0);
+
+        _transfer(aliceSecond, bob, 60);
+        _assertPositionsAt(checkpointId, 100, 50, 0);
+    }
+
+    function test_afterTransfer_Success_WhenAnUnknownKindIsRecorded() public {
+        uint256 checkpointId = _takeCheckpoint();
+        // The ledger holds the positions after the movement: Alice had 5 more, Bob 5 less.
+        vm.prank(address(boundCompliance));
+        checkpointModule.afterTransfer(_context(aliceIdentity, bobIdentity, 5, UNKNOWN_KIND));
+
+        _assertPositionsAt(checkpointId, 105, 45, 0);
+    }
+
+    function test_afterTransfer_RevertWhen_CalledDirectly() public {
+        vm.expectRevert(ErrorsLib.OnlyBoundComplianceCanCall.selector);
+        checkpointModule.afterTransfer(_context(aliceIdentity, bobIdentity, 1, MovementKindLib.TRANSFER));
+    }
+
+    // ==== Several checkpoints ====
+
+    function test_positionAt_Success_WhenNothingMovedBetweenTwoCheckpoints() public {
+        uint256 first = _takeCheckpoint();
+        uint256 second = _takeCheckpoint();
+        _transfer(alice, bob, 100);
+        uint256 third = _takeCheckpoint();
+        _transfer(bob, charlie, 150);
+
+        _assertPositionsAt(first, 100, 50, 0);
+        _assertPositionsAt(second, 100, 50, 0);
+        _assertPositionsAt(third, 0, 150, 0);
+    }
+
+    // ==== Cross-chain Tests ====
+
+    /// @notice Tokens on a satellite count for their owner, and count for the sender until the settlement lands.
+    function test_handleSettlement_Success_WhenACheckpointIsTakenInFlight() public {
+        _fundAliceSatellite(80);
+        uint256 validationId = _issueAliceToBob(1, 80);
+        uint256 inFlight = _takeCheckpoint();
+
+        _settleAliceToBob(validationId, 80);
+        uint256 settled = _takeCheckpoint();
+
+        _assertPositionsAt(inFlight, 180, 50, 0);
+        _assertPositionsAt(settled, 100, 130, 0);
+    }
+
+    // ==== Unreadable checkpoints ====
+
+    function test_positionAt_RevertWhen_TheCheckpointWasNeverTaken() public {
+        _takeCheckpoint();
+        _expectUnknownCheckpoint(0);
+        _expectUnknownCheckpoint(2);
+    }
+
+    function test_positionAt_RevertWhen_TheModuleWasRemoved() public {
+        uint256 checkpointId = _takeCheckpoint();
+        _removeModule();
+        _expectUnknownCheckpoint(checkpointId);
+    }
+
+    /// @notice Movements were missed while it was removed: the old checkpoint stays closed and its number is not
+    ///         given to the next one.
+    function test_positionAt_RevertWhen_TheCheckpointIsFromAnEarlierBinding() public {
+        uint256 beforeRemoval = _takeCheckpoint();
+        _removeModule();
+        _transfer(alice, bob, 100);
+        _bindModule();
+
+        uint256 afterRemoval = _takeCheckpoint();
+
+        assertEq(afterRemoval, beforeRemoval + 1);
+        _expectUnknownCheckpoint(beforeRemoval);
+        _assertPositionsAt(afterRemoval, 0, 150, 0);
+    }
+
+    /// @notice A forced removal never tells the module, which would otherwise answer from positions it stopped
+    ///         following.
+    function test_positionAt_RevertWhen_TheModuleWasForceRemoved() public {
+        uint256 checkpointId = _takeCheckpoint();
+        vm.prank(deployer);
+        boundCompliance.forceRemoveModule(module);
+        _transfer(alice, bob, 100);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(ICheckpointModule.CheckpointModule_NotTracking.selector, address(boundCompliance))
+        );
+        checkpointModule.positionAt(address(boundCompliance), address(aliceIdentity), checkpointId);
+    }
+
+    // ==== The history against a model ====
+
+    /// @notice Random movements with a checkpoint between them: every checkpoint still reads what the ledger said
+    ///         when it was taken, and the positions add up to its supply.
+    function testFuzz_positionsAt_MatchTheLedgerAtEachCheckpoint(uint256[12] memory seeds) public {
+        uint256[3][] memory expected = new uint256[3][](seeds.length + 1);
+        for (uint256 i = 0; i < seeds.length; i++) {
+            bool takesCheckpoint = seeds[i] % 2 == 0;
+            if (takesCheckpoint) expected[_takeCheckpoint()] = _ledgerPositions();
+            _moveAtRandom(seeds[i] >> 8);
+        }
+
+        uint256 latest = checkpointModule.latestCheckpointOf(address(boundCompliance));
+        for (uint256 id = 1; id <= latest; id++) {
+            _assertPositionsAt(id, expected[id][0], expected[id][1], expected[id][2]);
+            (, uint256 totalSupply) = checkpointModule.checkpointOf(address(boundCompliance), id);
+            assertEq(expected[id][0] + expected[id][1] + expected[id][2], totalSupply, "sum of positions");
+        }
+    }
+
+    // ==== Helpers ====
+
+    function _takeCheckpoint() private returns (uint256) {
+        _callModule(abi.encodeCall(ICheckpointModule.takeCheckpoint, ()));
+        return checkpointModule.latestCheckpointOf(address(boundCompliance));
+    }
+
+    function _moveAtRandom(uint256 seed) private {
+        address[3] memory wallets = [alice, bob, charlie];
+        address from = wallets[seed % 3];
+        address to = wallets[(seed >> 8) % 3];
+        uint256 amount = (seed >> 24) % (token.balanceOf(from) + 1);
+        uint256 action = (seed >> 16) % 4;
+
+        if (action == 0) _mint(to, (seed >> 24) % 1000);
+        if (action == 1) _burn(from, amount);
+        if (action == 2) _transfer(from, to, amount);
+        if (action == 3) _forceTransfer(from, to, amount);
+    }
+
+    function _ledgerPositions() private view returns (uint256[3] memory) {
+        return [_position(aliceIdentity), _position(bobIdentity), _position(charlieIdentity)];
+    }
+
+    function _assertPositionsAt(uint256 checkpointId, uint256 ofAlice, uint256 ofBob, uint256 ofCharlie) private view {
+        address[] memory identities = new address[](3);
+        identities[0] = address(aliceIdentity);
+        identities[1] = address(bobIdentity);
+        identities[2] = address(charlieIdentity);
+
+        uint256[] memory positions = checkpointModule.positionsAt(address(boundCompliance), identities, checkpointId);
+
+        assertEq(positions[0], ofAlice, "alice");
+        assertEq(positions[1], ofBob, "bob");
+        assertEq(positions[2], ofCharlie, "charlie");
+        uint256 aloneForAlice = checkpointModule.positionAt(address(boundCompliance), identities[0], checkpointId);
+        assertEq(aloneForAlice, ofAlice, "read alone");
+    }
+
+    /// @dev The three reads refuse the same way.
+    function _expectUnknownCheckpoint(uint256 checkpointId) private {
+        bytes memory unknownCheckpoint = abi.encodeWithSelector(
+            ICheckpointModule.CheckpointModule_UnknownCheckpoint.selector, address(boundCompliance), checkpointId
+        );
+        vm.expectRevert(unknownCheckpoint);
+        checkpointModule.positionAt(address(boundCompliance), address(aliceIdentity), checkpointId);
+        vm.expectRevert(unknownCheckpoint);
+        checkpointModule.positionsAt(address(boundCompliance), new address[](0), checkpointId);
+        vm.expectRevert(unknownCheckpoint);
+        checkpointModule.checkpointOf(address(boundCompliance), checkpointId);
+    }
+
+    // ==== Suite hooks ====
+
+    function _newImplementation() internal override returns (address) {
+        return address(new CheckpointModule());
+    }
+
+    function _expectedName() internal pure override returns (string memory) {
+        return "CheckpointModule";
+    }
+
+    function _expectedTypes() internal pure override returns (IModule.ModuleType[] memory) {
+        return _oneType(IModule.ModuleType.TRACKER);
+    }
+
+}
