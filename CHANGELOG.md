@@ -1,6 +1,13 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `SupplyLimitModule`: caps the outstanding supply, every chain included. It reads `totalSupply` from the token bound
+  to the compliance, so it binds to a live token with nothing to set up but its cap.
+
 ## [1.0.0-beta1]
 
 ### Added
