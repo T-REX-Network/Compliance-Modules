@@ -62,15 +62,20 @@ pragma solidity 0.8.30;
 import { MovementKindLib } from "@trex/contracts/compliance/modular/MovementKindLib.sol";
 import { IModule } from "@trex/contracts/compliance/modular/modules/IModule.sol";
 import { ErrorsLib } from "@trex/contracts/libraries/ErrorsLib.sol";
+import { RolesLib } from "@trex/contracts/libraries/RolesLib.sol";
+import { Token } from "@trex/contracts/token/Token.sol";
 import { ICheckpointModule } from "contracts/interfaces/ICheckpointModule.sol";
 import { CheckpointModule } from "contracts/modules/CheckpointModule.sol";
 
+import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { IERC165 } from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
 import { ModuleSuiteTest } from "test/helpers/ModuleSuiteTest.sol";
 
 contract CheckpointModuleTest is ModuleSuiteTest {
 
+    uint64 internal checkpointRole = RolesLib.forDomain(DOMAIN, "CHECKPOINT_TAKER");
+    address internal payer = makeAddr("payer");
     CheckpointModule internal checkpointModule;
 
     function setUp() public override {
@@ -79,6 +84,8 @@ contract CheckpointModuleTest is ModuleSuiteTest {
         _mint(alice, 100);
         _mint(bob, 50);
         _bindModule();
+        _setCheckpointRole(address(boundCompliance));
+        accessManager.grantRole(checkpointRole, payer, NO_EXECUTION_DELAY);
     }
 
     // ==== takeCheckpoint Tests ====
@@ -91,22 +98,62 @@ contract CheckpointModuleTest is ModuleSuiteTest {
         uint256 checkpointId = _takeCheckpoint();
 
         assertEq(checkpointId, 1);
+        assertEq(checkpointModule.latestCheckpointOf(address(boundCompliance)), 1);
         (uint256 takenAt, uint256 totalSupply) = checkpointModule.checkpointOf(address(boundCompliance), checkpointId);
         assertEq(takenAt, block.timestamp);
         assertEq(totalSupply, 150);
         _assertPositionsAt(checkpointId, 100, 50, 0);
     }
 
-    function test_takeCheckpoint_RevertWhen_CalledDirectly() public {
-        vm.prank(deployer);
-        vm.expectRevert(ErrorsLib.OnlyBoundComplianceCanCall.selector);
-        checkpointModule.takeCheckpoint();
+    /// @notice Owning the compliance is not enough: the role is separate from the one that changes the rules.
+    function test_takeCheckpoint_RevertWhen_TheCallerHasNoCheckpointRole() public {
+        _expectCheckpointRefused(deployer);
+        _expectCheckpointRefused(another);
     }
 
-    function test_takeCheckpoint_RevertWhen_TheCallerIsNotTheOwner() public {
-        vm.prank(another);
-        vm.expectRevert(abi.encodeWithSignature("AccessManagedUnauthorized(address)", another));
-        boundCompliance.callModuleFunction(abi.encodeCall(ICheckpointModule.takeCheckpoint, ()), module);
+    function test_takeCheckpoint_RevertWhen_TheOwnerGoesThroughTheCompliance() public {
+        vm.prank(deployer);
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(boundCompliance))
+        );
+        boundCompliance.callModuleFunction(
+            abi.encodeCall(ICheckpointModule.takeCheckpoint, (address(boundCompliance))), module
+        );
+    }
+
+    function test_takeCheckpoint_RevertWhen_TheRoleIsRevoked() public {
+        _takeCheckpoint();
+        accessManager.revokeRole(checkpointRole, payer);
+        _expectCheckpointRefused(payer);
+    }
+
+    function test_takeCheckpoint_RevertWhen_TheRoleHasAnExecutionDelay() public {
+        accessManager.grantRole(checkpointRole, another, 1 days);
+        _expectCheckpointRefused(another);
+    }
+
+    /// @notice The module is shared: the payer of one token must not take checkpoints of another.
+    function test_takeCheckpoint_RevertWhen_TheRoleIsForAnotherToken() public {
+        Token otherToken = _deployTokenWithModule(new bytes[](0));
+        address otherCompliance = address(otherToken.compliance());
+
+        vm.prank(payer);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, payer));
+        checkpointModule.takeCheckpoint(otherCompliance);
+    }
+
+    function test_takeCheckpoint_RevertWhen_TheComplianceIsNotBound() public {
+        _removeModule();
+        vm.prank(payer);
+        vm.expectRevert(ErrorsLib.ComplianceNotBound.selector);
+        checkpointModule.takeCheckpoint(address(boundCompliance));
+    }
+
+    function test_takeCheckpoint_RevertWhen_TheModuleWasForceRemoved() public {
+        _forceRemoveModule();
+        vm.prank(payer);
+        vm.expectRevert(_notTracking());
+        checkpointModule.takeCheckpoint(address(boundCompliance));
     }
 
     function test_supportsInterface_Success_WhenAPayerLooksForCheckpoints() public view {
@@ -242,13 +289,10 @@ contract CheckpointModuleTest is ModuleSuiteTest {
     ///         following.
     function test_positionAt_RevertWhen_TheModuleWasForceRemoved() public {
         uint256 checkpointId = _takeCheckpoint();
-        vm.prank(deployer);
-        boundCompliance.forceRemoveModule(module);
+        _forceRemoveModule();
         _transfer(alice, bob, 100);
 
-        vm.expectRevert(
-            abi.encodeWithSelector(ICheckpointModule.CheckpointModule_NotTracking.selector, address(boundCompliance))
-        );
+        vm.expectRevert(_notTracking());
         checkpointModule.positionAt(address(boundCompliance), address(aliceIdentity), checkpointId);
     }
 
@@ -275,8 +319,29 @@ contract CheckpointModuleTest is ModuleSuiteTest {
     // ==== Helpers ====
 
     function _takeCheckpoint() private returns (uint256) {
-        _callModule(abi.encodeCall(ICheckpointModule.takeCheckpoint, ()));
-        return checkpointModule.latestCheckpointOf(address(boundCompliance));
+        vm.prank(payer);
+        return checkpointModule.takeCheckpoint(address(boundCompliance));
+    }
+
+    function _setCheckpointRole(address compliance) private {
+        bytes4[] memory selectors = new bytes4[](1);
+        selectors[0] = ICheckpointModule.takeCheckpoint.selector;
+        accessManager.setTargetFunctionRole(compliance, selectors, checkpointRole);
+    }
+
+    function _forceRemoveModule() private {
+        vm.prank(deployer);
+        boundCompliance.forceRemoveModule(module);
+    }
+
+    function _notTracking() private view returns (bytes memory) {
+        return abi.encodeWithSelector(ICheckpointModule.CheckpointModule_NotTracking.selector, address(boundCompliance));
+    }
+
+    function _expectCheckpointRefused(address caller) private {
+        vm.prank(caller);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, caller));
+        checkpointModule.takeCheckpoint(address(boundCompliance));
     }
 
     function _moveAtRandom(uint256 seed) private {

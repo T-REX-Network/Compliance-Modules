@@ -82,10 +82,12 @@ interface ICheckpointModule {
     /// @param compliance compliance the read was for
     error CheckpointModule_NotTracking(address compliance);
 
-    /// @dev Takes a checkpoint of the calling compliance: every position as it stands now. Called by the compliance
-    ///  owner through `callModuleFunction`, which returns nothing: the number is in {CheckpointTaken} and in
-    ///  {latestCheckpointOf}. Costs the same whatever the number of holders.
-    function takeCheckpoint() external;
+    /// @dev Takes a checkpoint of `_compliance`: every position as it stands now. Costs the same whatever the number of
+    ///  holders. The caller needs, without execution delay, the role that the AccessManager of the compliance gives to
+    ///  this function's selector with the compliance as target. Until one is set, that is the AccessManager's admin.
+    /// @param _compliance compliance to take the checkpoint of
+    /// @return checkpointId number of the checkpoint
+    function takeCheckpoint(address _compliance) external returns (uint256 checkpointId);
 
     /// @dev Number of the last checkpoint taken for `_compliance`, 0 when there is none.
     /// @param _compliance compliance to look up

@@ -59,6 +59,8 @@
 
 pragma solidity 0.8.30;
 
+import { AuthorityUtils } from "@openzeppelin/contracts/access/manager/AuthorityUtils.sol";
+import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { Checkpoints } from "@openzeppelin/contracts/utils/structs/Checkpoints.sol";
 
@@ -86,7 +88,10 @@ import { ICheckpointModule } from "../interfaces/ICheckpointModule.sol";
 /// The history starts at binding and stops at removal. A read after a removal reverts instead of answering from
 /// positions this module stopped following.
 ///
-/// A payer trusts two roles: the one that upgrades this module, and the owner of the compliance, who can reach
+/// {takeCheckpoint} has a role of its own, set per token in the AccessManager of its compliance, so a paying contract
+/// can hold it and nothing else.
+///
+/// A payer trusts two more roles: the one that upgrades this module, and the owner of the compliance, who can reach
 /// {afterTransfer} through `callModuleFunction` and save a position nobody had.
 contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
@@ -132,16 +137,22 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
     }
 
     /// @inheritdoc ICheckpointModule
-    function takeCheckpoint() external onlyComplianceCall {
+    function takeCheckpoint(address _compliance)
+        external
+        onlyBoundCompliance(_compliance)
+        returns (uint256 checkpointId)
+    {
+        _requireCheckpointRole(_compliance);
+        _requireTracking(_compliance);
+        uint256 totalSupply = IERC20(IModularCompliance(_compliance).getTokenBound()).totalSupply();
+
         CheckpointStorage storage $ = _getCheckpointStorage();
-        uint256 checkpointId = $.latestCheckpoint[msg.sender] + 1;
-        uint256 totalSupply = IERC20(IModularCompliance(msg.sender).getTokenBound()).totalSupply();
+        checkpointId = $.latestCheckpoint[_compliance] + 1;
+        $.latestCheckpoint[_compliance] = checkpointId;
+        $.checkpoints[_compliance][checkpointId] =
+            Checkpoint({ takenAt: block.timestamp, bindNonce: getNonce(_compliance), totalSupply: totalSupply });
 
-        $.latestCheckpoint[msg.sender] = checkpointId;
-        $.checkpoints[msg.sender][checkpointId] =
-            Checkpoint({ takenAt: block.timestamp, bindNonce: getNonce(msg.sender), totalSupply: totalSupply });
-
-        emit CheckpointTaken(msg.sender, checkpointId, totalSupply);
+        emit CheckpointTaken(_compliance, checkpointId, totalSupply);
     }
 
     /// @inheritdoc IModule
@@ -262,7 +273,23 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         return IComplianceLedger(_compliance).positionOf(_identity);
     }
 
+    /// @dev The role is read on the compliance, not on this module: the module is shared, and a role on it would let
+    ///  the payer of one token take checkpoints of every other. A caller with an execution delay is refused, as
+    ///  nothing here could consume the scheduled operation.
+    function _requireCheckpointRole(address _compliance) private view {
+        address accessManager = IAccessManaged(_compliance).authority();
+        (bool isAllowed,) = AuthorityUtils.canCallWithDelay(
+            accessManager, msg.sender, _compliance, ICheckpointModule.takeCheckpoint.selector
+        );
+        require(isAllowed, IAccessManaged.AccessManagedUnauthorized(msg.sender));
+    }
+
     /// @dev A forced removal never tells the module, so the compliance is asked whether it still reports here.
+    function _requireTracking(address _compliance) private view {
+        require(IModularCompliance(_compliance).isModuleBound(address(this)), CheckpointModule_NotTracking(_compliance));
+    }
+
+    /// @dev A checkpoint from an earlier binding is unknown: the movements since then were missed.
     function _requireReadable(address _compliance, uint256 _checkpointId) private view {
         Checkpoint storage checkpoint = _getCheckpointStorage().checkpoints[_compliance][_checkpointId];
         bool wasTaken = checkpoint.takenAt != 0;
@@ -270,7 +297,7 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
 
         require(wasTaken, CheckpointModule_UnknownCheckpoint(_compliance, _checkpointId));
         require(takenUnderThisBinding, CheckpointModule_UnknownCheckpoint(_compliance, _checkpointId));
-        require(IModularCompliance(_compliance).isModuleBound(address(this)), CheckpointModule_NotTracking(_compliance));
+        _requireTracking(_compliance);
     }
 
     /// @dev Resolves the ERC-7201 namespaced storage of this module.
