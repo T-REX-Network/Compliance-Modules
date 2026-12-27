@@ -296,7 +296,149 @@ contract CheckpointModuleTest is ModuleSuiteTest {
         checkpointModule.positionAt(address(boundCompliance), address(aliceIdentity), checkpointId);
     }
 
+    // ==== positionAtTimestamp Tests ====
+
+    function test_positionAtTimestamp_Success_WhenNoCheckpointWasTaken() public {
+        uint256 start = _nextBlock();
+        _transfer(alice, bob, 10);
+        uint256 middle = _nextBlock();
+        _transfer(bob, charlie, 60);
+        uint256 last = _nextBlock();
+        _nextBlock();
+
+        _assertPositionsAtTimestamp(start, 90, 60, 0);
+        _assertPositionsAtTimestamp(middle - 1, 90, 60, 0);
+        _assertPositionsAtTimestamp(middle, 90, 0, 60);
+        _assertPositionsAtTimestamp(last, 90, 0, 60);
+    }
+
+    /// @notice A timestamp means the end of its block, whatever happened inside it.
+    function test_positionAtTimestamp_Success_WhenSeveralMovementsShareABlock() public {
+        uint256 before = _nextBlock();
+        _takeCheckpoint();
+        uint256 busy = _nextBlock();
+        _transfer(alice, bob, 100);
+        _transfer(bob, charlie, 120);
+        _transfer(charlie, alice, 5);
+        _nextBlock();
+
+        _assertPositionsAtTimestamp(before, 100, 50, 0);
+        _assertPositionsAtTimestamp(busy, 5, 30, 115);
+    }
+
+    /// @notice A checkpoint is exact inside its block, the timestamp of the same block is not.
+    function test_positionAtTimestamp_Success_WhenTokensMoveAfterACheckpointInTheSameBlock() public {
+        uint256 recordDate = _nextBlock();
+        uint256 checkpointId = _takeCheckpoint();
+        _transfer(alice, bob, 100);
+        _nextBlock();
+
+        _assertPositionsAt(checkpointId, 100, 50, 0);
+        _assertPositionsAtTimestamp(recordDate, 0, 150, 0);
+    }
+
+    function test_positionAtTimestamp_Success_WhenMintedBurnedForcedAndRecovered() public {
+        uint256 start = _nextBlock();
+        _mint(charlie, 9);
+        uint256 burned = _nextBlock();
+        _burn(bob, 50);
+        uint256 forced = _nextBlock();
+        _forceTransfer(alice, charlie, 40);
+        uint256 recovered = _nextBlock();
+        vm.prank(agent);
+        token.recoveryAddress(alice, makeAddr("aliceNew"), address(aliceIdentity));
+        _nextBlock();
+
+        _assertPositionsAtTimestamp(start, 100, 50, 9);
+        _assertPositionsAtTimestamp(burned, 100, 0, 9);
+        _assertPositionsAtTimestamp(forced, 60, 0, 49);
+        _assertPositionsAtTimestamp(recovered, 60, 0, 49);
+    }
+
+    /// @notice In flight, the tokens still count for the sender.
+    function test_positionAtTimestamp_Success_WhenAMovementSettlesFromAnotherChain() public {
+        _nextBlock();
+        _fundAliceSatellite(80);
+        uint256 validationId = _issueAliceToBob(1, 80);
+        uint256 inFlight = block.timestamp;
+        uint256 settled = _nextBlock();
+        _settleAliceToBob(validationId, 80);
+        _nextBlock();
+
+        _assertPositionsAtTimestamp(inFlight, 180, 50, 0);
+        _assertPositionsAtTimestamp(settled, 100, 130, 0);
+    }
+
+    function test_positionAtTimestamp_RevertWhen_TheTimestampIsNotOver() public {
+        _takeCheckpoint();
+        _expectTimestampNotPast(block.timestamp);
+        _expectTimestampNotPast(type(uint256).max);
+    }
+
+    function test_positionAtTimestamp_RevertWhen_TheTimestampIsBeforeTheHistory() public {
+        uint256 beforeAnything = _nextBlock();
+        _nextBlock();
+        assertEq(checkpointModule.historyStartOf(address(boundCompliance)), 0);
+        _expectBeforeHistory(beforeAnything, 0);
+
+        _transfer(alice, bob, 1);
+        uint256 historyStart = block.timestamp;
+        _nextBlock();
+        _transfer(alice, bob, 1);
+
+        assertEq(checkpointModule.historyStartOf(address(boundCompliance)), historyStart);
+        _expectBeforeHistory(historyStart - 1, historyStart);
+        _assertPositionsAtTimestamp(historyStart, 99, 51, 0);
+    }
+
+    /// @notice Movements were missed while it was removed: what came before the new binding cannot be read.
+    function test_positionAtTimestamp_RevertWhen_TheTimestampIsFromAnEarlierBinding() public {
+        uint256 beforeRemoval = _nextBlock();
+        _takeCheckpoint();
+        _nextBlock();
+        _removeModule();
+        _transfer(alice, bob, 100);
+        _bindModule();
+        _takeCheckpoint();
+        uint256 newStart = block.timestamp;
+        _nextBlock();
+
+        _expectBeforeHistory(beforeRemoval, newStart);
+        _assertPositionsAtTimestamp(newStart, 0, 150, 0);
+    }
+
+    function test_positionAtTimestamp_RevertWhen_TheModuleWasForceRemoved() public {
+        uint256 timestamp = _nextBlock();
+        _takeCheckpoint();
+        _nextBlock();
+        _forceRemoveModule();
+
+        vm.expectRevert(_notTracking());
+        checkpointModule.positionAtTimestamp(address(boundCompliance), address(aliceIdentity), timestamp);
+    }
+
     // ==== The history against a model ====
+
+    /// @notice Random movements, some sharing a block: every past block still reads what the ledger said at its end.
+    function testFuzz_positionAtTimestamp_MatchesTheLedgerAtEachBlock(uint256[12] memory seeds) public {
+        uint256[] memory timestamps = new uint256[](seeds.length);
+        uint256[3][] memory expected = new uint256[3][](seeds.length);
+        _takeCheckpoint();
+        for (uint256 i = 0; i < seeds.length; i++) {
+            _moveAtRandom(seeds[i] >> 8);
+            bool sharesTheNextBlock = seeds[i] % 3 == 0;
+            timestamps[i] = block.timestamp;
+            expected[i] = _ledgerPositions();
+            if (!sharesTheNextBlock) _nextBlock();
+        }
+        _nextBlock();
+
+        for (uint256 i = 0; i < seeds.length; i++) {
+            bool isLastOfItsBlock = i + 1 == seeds.length || timestamps[i + 1] != timestamps[i];
+            if (!isLastOfItsBlock) continue;
+            _assertPositionsAtTimestamp(timestamps[i], expected[i][0], expected[i][1], expected[i][2]);
+        }
+    }
 
     /// @notice Random movements with a checkpoint between them: every checkpoint still reads what the ledger said
     ///         when it was taken, and the positions add up to its supply.
@@ -334,6 +476,12 @@ contract CheckpointModuleTest is ModuleSuiteTest {
         boundCompliance.forceRemoveModule(module);
     }
 
+    /// @dev Moves to a later block and returns its timestamp.
+    function _nextBlock() private returns (uint256) {
+        skip(12);
+        return block.timestamp;
+    }
+
     function _notTracking() private view returns (bytes memory) {
         return abi.encodeWithSelector(ICheckpointModule.CheckpointModule_NotTracking.selector, address(boundCompliance));
     }
@@ -342,6 +490,35 @@ contract CheckpointModuleTest is ModuleSuiteTest {
         vm.prank(caller);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, caller));
         checkpointModule.takeCheckpoint(address(boundCompliance));
+    }
+
+    function _expectTimestampNotPast(uint256 timestamp) private {
+        vm.expectRevert(abi.encodeWithSelector(ICheckpointModule.CheckpointModule_TimestampNotPast.selector, timestamp));
+        checkpointModule.positionAtTimestamp(address(boundCompliance), address(aliceIdentity), timestamp);
+    }
+
+    function _expectBeforeHistory(uint256 timestamp, uint256 historyStart) private {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ICheckpointModule.CheckpointModule_BeforeHistory.selector,
+                address(boundCompliance),
+                timestamp,
+                historyStart
+            )
+        );
+        checkpointModule.positionAtTimestamp(address(boundCompliance), address(aliceIdentity), timestamp);
+    }
+
+    function _assertPositionsAtTimestamp(uint256 timestamp, uint256 ofAlice, uint256 ofBob, uint256 ofCharlie)
+        private
+        view
+    {
+        address compliance = address(boundCompliance);
+        assertEq(checkpointModule.positionAtTimestamp(compliance, address(aliceIdentity), timestamp), ofAlice, "alice");
+        assertEq(checkpointModule.positionAtTimestamp(compliance, address(bobIdentity), timestamp), ofBob, "bob");
+        assertEq(
+            checkpointModule.positionAtTimestamp(compliance, address(charlieIdentity), timestamp), ofCharlie, "charlie"
+        );
     }
 
     function _moveAtRandom(uint256 seed) private {

@@ -62,6 +62,7 @@ pragma solidity 0.8.30;
 import { AuthorityUtils } from "@openzeppelin/contracts/access/manager/AuthorityUtils.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import { SafeCast } from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import { Checkpoints } from "@openzeppelin/contracts/utils/structs/Checkpoints.sol";
 
 import { IComplianceLedger } from "@trex/contracts/compliance/modular/IComplianceLedger.sol";
@@ -80,13 +81,16 @@ import { ICheckpointModule } from "../interfaces/ICheckpointModule.sol";
 /// @dev Remembers what every identity owned at a record date, so a coupon or a dividend can be paid later.
 ///
 /// Taking a checkpoint writes one record, whatever the number of holders. The position an identity had is saved
-/// on its first movement after the checkpoint; until then its position on the ledger is still the answer.
+/// on its first movement after the checkpoint; until then its position on the ledger is still the answer. The same
+/// is done for every block with a movement, so a position can also be read at any past timestamp. That history
+/// costs storage on every transfer, checkpoint or not.
 ///
-/// It refuses no movement. Positions are per identity: a recovery to another wallet of the investor changes
-/// nothing, and tokens in flight between chains count for the sender until the validation settles.
+/// It refuses no movement, as long as a position fits in 208 bits. Positions are per identity: a recovery to another
+/// wallet of the investor changes nothing, and tokens in flight between chains count for the sender until the
+/// validation settles.
 ///
-/// The history starts at binding and stops at removal. A read after a removal reverts instead of answering from
-/// positions this module stopped following.
+/// The history starts at the first movement or checkpoint after the binding and stops at removal. A read after a
+/// removal reverts instead of answering from positions this module stopped following.
 ///
 /// {takeCheckpoint} has a role of its own, set per token in the AccessManager of its compliance, so a paying contract
 /// can hold it and nothing else.
@@ -95,7 +99,7 @@ import { ICheckpointModule } from "../interfaces/ICheckpointModule.sol";
 /// {afterTransfer} through `callModuleFunction` and save a position nobody had.
 contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
-    using Checkpoints for Checkpoints.Trace256;
+    using Checkpoints for Checkpoints.Trace208;
 
     /// @dev One record date.
     struct Checkpoint {
@@ -115,8 +119,13 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         /// Every checkpoint taken.
         mapping(address compliance => mapping(uint256 checkpointId => Checkpoint)) checkpoints;
         /// Position each identity had at a checkpoint, saved on its first movement afterwards.
-        mapping(address compliance => mapping(uint256 nonce => mapping(address identity => Checkpoints.Trace256)))
+        mapping(address compliance => mapping(uint256 nonce => mapping(address identity => Checkpoints.Trace208)))
             savedPositions;
+        /// Position each identity had before its first movement of a block, keyed by the timestamp of that block.
+        mapping(address compliance => mapping(uint256 nonce => mapping(address identity => Checkpoints.Trace208)))
+            timedPositions;
+        /// Timestamp from which every movement is known. Zero until the first movement or checkpoint.
+        mapping(address compliance => mapping(uint256 nonce => uint256 timestamp)) historyStart;
     }
 
     // keccak256(abi.encode(uint256(keccak256("erc3643.storage.CheckpointModule")) - 1)) & ~bytes32(uint256(0xff))
@@ -151,17 +160,19 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         $.latestCheckpoint[_compliance] = checkpointId;
         $.checkpoints[_compliance][checkpointId] =
             Checkpoint({ takenAt: block.timestamp, bindNonce: getNonce(_compliance), totalSupply: totalSupply });
+        _startHistory(_compliance);
 
         emit CheckpointTaken(_compliance, checkpointId, totalSupply);
     }
 
     /// @inheritdoc IModule
-    /// @dev Saves the position each side had before the movement, if a checkpoint is waiting for it. Every kind is
-    ///  recorded, an unknown one included: whatever moved the tokens changed who owns them.
+    /// @dev Saves the position each side had before the movement, for its block and for the last checkpoint. Every kind
+    ///  is recorded, an unknown one included: whatever moved the tokens changed who owns them.
     function afterTransfer(TransferContext calldata _ctx) external override onlyComplianceCall {
         bool ownershipUnchanged = _ctx.fromIdentity == _ctx.toIdentity;
         if (ownershipUnchanged) return;
 
+        _startHistory(msg.sender);
         IComplianceLedger ledger = IComplianceLedger(msg.sender);
         if (_ctx.fromIdentity != address(0)) {
             uint256 positionBefore = ledger.positionOf(_ctx.fromIdentity) + _ctx.amountMax;
@@ -208,6 +219,26 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         }
     }
 
+    /// @inheritdoc ICheckpointModule
+    function positionAtTimestamp(address _compliance, address _identity, uint256 _timestamp)
+        external
+        view
+        returns (uint256)
+    {
+        uint256 historyStart = historyStartOf(_compliance);
+        bool historyHasStarted = historyStart != 0;
+        bool isCovered = historyHasStarted && _timestamp >= historyStart;
+
+        _requireTracking(_compliance);
+        require(_timestamp < block.timestamp, CheckpointModule_TimestampNotPast(_timestamp));
+        require(isCovered, CheckpointModule_BeforeHistory(_compliance, _timestamp, historyStart));
+
+        Checkpoints.Trace208 storage timedPositions =
+            _getCheckpointStorage().timedPositions[_compliance][getNonce(_compliance)][_identity];
+        uint256 firstLaterTimestamp = _timestamp + 1;
+        return _positionBeforeKey(timedPositions, firstLaterTimestamp, _compliance, _identity);
+    }
+
     /// @inheritdoc IModule
     function moduleTypes() external pure returns (ModuleType[] memory types) {
         types = new ModuleType[](1);
@@ -230,6 +261,11 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         return "CheckpointModule";
     }
 
+    /// @inheritdoc ICheckpointModule
+    function historyStartOf(address _compliance) public view returns (uint256) {
+        return _getCheckpointStorage().historyStart[_compliance][getNonce(_compliance)];
+    }
+
     /// @dev See {IERC165-supportsInterface}.
     function supportsInterface(bytes4 _interfaceId)
         public
@@ -246,29 +282,55 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
     /// @dev Only the configured AccessManager role may upgrade the implementation.
     function _authorizeUpgrade(address) internal override restricted { }
 
-    /// @dev Saves what the calling compliance's `_identity` owned before this movement, once per checkpoint. A
-    ///  later movement under the same checkpoint must not overwrite it.
-    function _savePositionBefore(address _identity, uint256 _positionBefore) private {
-        CheckpointStorage storage $ = _getCheckpointStorage();
-        uint256 checkpointId = $.latestCheckpoint[msg.sender];
-        Checkpoints.Trace256 storage savedPositions = $.savedPositions[msg.sender][getNonce(msg.sender)][_identity];
-
-        (, uint256 lastSavedCheckpoint,) = savedPositions.latestCheckpoint();
-        bool alreadySaved = lastSavedCheckpoint == checkpointId;
-        if (alreadySaved) return;
-
-        savedPositions.push(checkpointId, _positionBefore);
+    /// @dev Binding tells the module nothing it can date, so the history starts at the first event it sees.
+    function _startHistory(address _compliance) private {
+        mapping(uint256 nonce => uint256 timestamp) storage historyStart =
+            _getCheckpointStorage().historyStart[_compliance];
+        uint256 nonce = getNonce(_compliance);
+        if (historyStart[nonce] == 0) historyStart[nonce] = block.timestamp;
     }
 
-    /// @dev The first position saved at or after the checkpoint is what the identity owned then. None saved means it
-    ///  has not moved since, so the ledger still answers.
-    function _positionAt(address _compliance, address _identity, uint256 _checkpointId) private view returns (uint256) {
-        Checkpoints.Trace256 storage savedPositions =
-            _getCheckpointStorage().savedPositions[_compliance][getNonce(_compliance)][_identity];
+    /// @dev Saves what the calling compliance's `_identity` owned before this movement.
+    function _savePositionBefore(address _identity, uint256 _positionBefore) private {
+        CheckpointStorage storage $ = _getCheckpointStorage();
+        uint256 nonce = getNonce(msg.sender);
+        _saveOnce($.timedPositions[msg.sender][nonce][_identity], block.timestamp, _positionBefore);
 
-        (, uint256 lastSavedCheckpoint,) = savedPositions.latestCheckpoint();
-        bool movedSinceCheckpoint = lastSavedCheckpoint >= _checkpointId;
-        if (movedSinceCheckpoint) return savedPositions.lowerLookup(_checkpointId);
+        uint256 checkpointId = $.latestCheckpoint[msg.sender];
+        bool hasCheckpoint = checkpointId != 0;
+        if (hasCheckpoint) {
+            _saveOnce($.savedPositions[msg.sender][nonce][_identity], checkpointId, _positionBefore);
+        }
+    }
+
+    /// @dev A later movement under the same key must not overwrite the position: only the first one knows what the
+    ///  identity owned before.
+    function _saveOnce(Checkpoints.Trace208 storage _positions, uint256 _key, uint256 _positionBefore) private {
+        (bool hasSaved, uint48 lastSavedKey,) = _positions.latestCheckpoint();
+        bool alreadySaved = hasSaved && lastSavedKey == _key;
+        if (alreadySaved) return;
+
+        _positions.push(SafeCast.toUint48(_key), SafeCast.toUint208(_positionBefore));
+    }
+
+    /// @dev The first position saved at or after the checkpoint is what the identity owned then.
+    function _positionAt(address _compliance, address _identity, uint256 _checkpointId) private view returns (uint256) {
+        Checkpoints.Trace208 storage savedPositions =
+            _getCheckpointStorage().savedPositions[_compliance][getNonce(_compliance)][_identity];
+        return _positionBeforeKey(savedPositions, _checkpointId, _compliance, _identity);
+    }
+
+    /// @dev What the identity owned before its first movement saved at `_key` or later. None saved means it has not
+    ///  moved since, so the ledger still answers.
+    function _positionBeforeKey(
+        Checkpoints.Trace208 storage _positions,
+        uint256 _key,
+        address _compliance,
+        address _identity
+    ) private view returns (uint256) {
+        (, uint48 lastSavedKey,) = _positions.latestCheckpoint();
+        bool movedSince = lastSavedKey >= _key;
+        if (movedSince) return _positions.lowerLookup(SafeCast.toUint48(_key));
 
         return IComplianceLedger(_compliance).positionOf(_identity);
     }

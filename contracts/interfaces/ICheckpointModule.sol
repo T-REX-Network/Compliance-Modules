@@ -65,6 +65,9 @@ pragma solidity 0.8.30;
 /// A payer keeps the compliance address and the checkpoint number it pays against. It asks for the identities it
 /// is about to pay, in pages of its own choosing, and divides by the supply of the same checkpoint. The list of
 /// holders is not kept on chain: it is built from the token's events.
+///
+/// A checkpoint is exact within its block. {positionAtTimestamp} needs no checkpoint and answers for the end of the
+/// block instead, so the two can differ when tokens move later in the block of the checkpoint.
 interface ICheckpointModule {
 
     /// @dev Emitted when a checkpoint is taken.
@@ -81,6 +84,16 @@ interface ICheckpointModule {
     /// @dev Reverts when the compliance no longer reports its movements here, so the history has a gap.
     /// @param compliance compliance the read was for
     error CheckpointModule_NotTracking(address compliance);
+
+    /// @dev Reverts when the timestamp is not over yet: a movement could still change the answer.
+    /// @param timestamp timestamp asked for, in seconds
+    error CheckpointModule_TimestampNotPast(uint256 timestamp);
+
+    /// @dev Reverts when the timestamp is older than the movements the module knows.
+    /// @param compliance compliance the read was for
+    /// @param timestamp timestamp asked for, in seconds
+    /// @param historyStart first timestamp that can be read, 0 when nothing was recorded yet
+    error CheckpointModule_BeforeHistory(address compliance, uint256 timestamp, uint256 historyStart);
 
     /// @dev Takes a checkpoint of `_compliance`: every position as it stands now. Costs the same whatever the number of
     ///  holders. The caller needs, without execution delay, the role that the AccessManager of the compliance gives to
@@ -117,5 +130,19 @@ interface ICheckpointModule {
         external
         view
         returns (uint256[] memory positions);
+
+    /// @dev What one identity owned at the end of a past timestamp, over every wallet and every chain.
+    /// @param _compliance compliance the token is bound to
+    /// @param _identity ONCHAINID to look up
+    /// @param _timestamp timestamp in seconds, from {historyStartOf} and before the current block
+    function positionAtTimestamp(address _compliance, address _identity, uint256 _timestamp)
+        external
+        view
+        returns (uint256);
+
+    /// @dev First timestamp {positionAtTimestamp} can answer for: the first movement or checkpoint since the module was
+    ///  bound. 0 when there is none yet.
+    /// @param _compliance compliance to look up
+    function historyStartOf(address _compliance) external view returns (uint256);
 
 }
