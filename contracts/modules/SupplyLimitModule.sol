@@ -116,12 +116,12 @@ contract SupplyLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
 
     /// @inheritdoc IModule
     /// @dev The room left under the cap on a mint, no limit on anything else.
-    function allowedAmount(TransferContext calldata _ctx) external view override returns (uint256) {
-        bool isMint = _ctx.fromWallet == bytes32(0);
+    function allowedAmount(TransferContext calldata _context) external view override returns (uint256) {
+        bool isMint = _context.fromWallet == bytes32(0);
         if (!isMint) return type(uint256).max;
 
-        uint256 currentSupply = IERC20(IModularCompliance(_ctx.compliance).getTokenBound()).totalSupply();
-        uint256 supplyLimit = supplyLimitOf(_ctx.compliance);
+        uint256 currentSupply = IERC20(IModularCompliance(_context.compliance).getTokenBound()).totalSupply();
+        uint256 supplyLimit = supplyLimitOf(_context.compliance);
         return currentSupply >= supplyLimit ? 0 : supplyLimit - currentSupply;
     }
 
@@ -149,6 +149,7 @@ contract SupplyLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
 
     /// @dev The cap configured for `_compliance`.
     /// @param _compliance compliance to look up
+    /// @return largest supply the token may have
     function supplyLimitOf(address _compliance) public view returns (uint256) {
         return _getSupplyLimitStorage().supplyLimit[_compliance][getNonce(_compliance)];
     }

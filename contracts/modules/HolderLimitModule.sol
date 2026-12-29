@@ -129,22 +129,22 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
     /// @inheritdoc IModule
     /// @dev Compares each side with the ledger. Every kind is recorded, an unknown one included: whatever moved the
     ///  tokens changed who owns them.
-    function afterTransfer(TransferContext calldata _ctx) external override onlyComplianceCall {
-        _updateHolder(_ctx.fromIdentity);
-        _updateHolder(_ctx.toIdentity);
+    function afterTransfer(TransferContext calldata _context) external override onlyComplianceCall {
+        _updateHolder(_context.fromIdentity);
+        _updateHolder(_context.toIdentity);
     }
 
     /// @inheritdoc IModule
     /// @dev Only a new holder is limited. Someone who already owns the token never changes the count by receiving.
-    function allowedAmount(TransferContext calldata _ctx) external view override returns (uint256) {
-        bool isBurn = _ctx.toIdentity == address(0);
-        if (isBurn || isHolder(_ctx.compliance, _ctx.toIdentity)) return type(uint256).max;
-        if (_ctx.isIssuance) return 0;
+    function allowedAmount(TransferContext calldata _context) external view override returns (uint256) {
+        bool isBurn = _context.toIdentity == address(0);
+        if (isBurn || isHolder(_context.compliance, _context.toIdentity)) return type(uint256).max;
+        if (_context.isIssuance) return 0;
 
-        bool roomForOneMore = holderCountOf(_ctx.compliance) < holderLimitOf(_ctx.compliance);
+        bool roomForOneMore = holderCountOf(_context.compliance) < holderLimitOf(_context.compliance);
         if (roomForOneMore) return type(uint256).max;
 
-        return _senderLeavesTheirPlace(_ctx) ? _ctx.amountMax : 0;
+        return _senderLeavesTheirPlace(_context) ? _context.amountMax : 0;
     }
 
     /// @inheritdoc IModule
@@ -241,18 +241,18 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
     /// @dev At the cap, a holder may still sell everything to one new investor: one leaves as the other enters. Not
     ///  when the count is already over the cap, where every departure has to bring it down, nor when an open
     ///  validation will bring the sender back.
-    function _senderLeavesTheirPlace(TransferContext calldata _ctx) private view returns (bool) {
-        bool isMint = _ctx.fromIdentity == address(0);
+    function _senderLeavesTheirPlace(TransferContext calldata _context) private view returns (bool) {
+        bool isMint = _context.fromIdentity == address(0);
         if (isMint) return false;
 
-        bool overTheLimit = holderCountOf(_ctx.compliance) > holderLimitOf(_ctx.compliance);
+        bool overTheLimit = holderCountOf(_context.compliance) > holderLimitOf(_context.compliance);
         if (overTheLimit) return false;
 
-        IComplianceLedger ledger = IComplianceLedger(_ctx.compliance);
-        bool isPromisedTokens = ledger.pendingInOf(_ctx.fromIdentity) != 0;
+        IComplianceLedger ledger = IComplianceLedger(_context.compliance);
+        bool isPromisedTokens = ledger.pendingInOf(_context.fromIdentity) != 0;
         if (isPromisedTokens) return false;
 
-        return _ctx.amountMax == ledger.positionOf(_ctx.fromIdentity);
+        return _context.amountMax == ledger.positionOf(_context.fromIdentity);
     }
 
     /// @dev Resolves the ERC-7201 namespaced storage of this module.

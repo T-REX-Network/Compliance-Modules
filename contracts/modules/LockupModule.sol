@@ -77,8 +77,10 @@ import {
 /// The lock follows the investor over every wallet and every chain, where freezing tokens on the token is per
 /// wallet and has no end date. It ends by itself at the release date. Each identity has one lock at a time.
 ///
-/// What is locked can still be burned, recovered or force-transferred by an agent, since no rule is asked there. A
-/// cross-chain validation issued before the lock was set is not withdrawn: it may settle until it expires.
+/// What is locked can still be burned, recovered or force-transferred by an agent, since no rule is asked there. The
+/// lock keeps its amount when that happens, and then holds what the investor buys next: lower it with {setLockup}. A
+/// cross-chain validation issued before the lock was set is not withdrawn: the satellite may execute it until it
+/// expires, and its settlement is applied whenever it lands.
 contract LockupModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
     /// @dev An amount kept until a date.
@@ -161,18 +163,18 @@ contract LockupModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradea
     /// @inheritdoc IModule
     /// @dev What the sender owns, less what open validations already promise out and less what is locked. No limit on
     ///  a mint, a burn or a relocation between one identity's wallets.
-    function allowedAmount(TransferContext calldata _ctx) external view override returns (uint256) {
-        bool isMint = _ctx.fromIdentity == address(0);
-        bool isBurn = _ctx.toIdentity == address(0);
-        bool isRelocation = _ctx.fromIdentity == _ctx.toIdentity;
+    function allowedAmount(TransferContext calldata _context) external view override returns (uint256) {
+        bool isMint = _context.fromIdentity == address(0);
+        bool isBurn = _context.toIdentity == address(0);
+        bool isRelocation = _context.fromIdentity == _context.toIdentity;
         if (isMint || isBurn || isRelocation) return type(uint256).max;
 
-        uint256 lockedAmount = lockedAmountOf(_ctx.compliance, _ctx.fromIdentity);
+        uint256 lockedAmount = lockedAmountOf(_context.compliance, _context.fromIdentity);
         if (lockedAmount == 0) return type(uint256).max;
 
-        IComplianceLedger ledger = IComplianceLedger(_ctx.compliance);
-        uint256 position = ledger.positionOf(_ctx.fromIdentity);
-        uint256 notPromised = Math.saturatingSub(position, ledger.pendingOutOf(_ctx.fromIdentity));
+        IComplianceLedger ledger = IComplianceLedger(_context.compliance);
+        uint256 position = ledger.positionOf(_context.fromIdentity);
+        uint256 notPromised = Math.saturatingSub(position, ledger.pendingOutOf(_context.fromIdentity));
         return Math.saturatingSub(notPromised, lockedAmount);
     }
 
@@ -215,6 +217,7 @@ contract LockupModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradea
     /// @dev What is locked now for an identity: zero from the release date on.
     /// @param _compliance compliance to look up
     /// @param _identity ONCHAINID to look up
+    /// @return amount of tokens the identity cannot sell
     function lockedAmountOf(address _compliance, address _identity) public view returns (uint256) {
         Lockup storage lockup = _getLockupStorage().lockups[_compliance][getNonce(_compliance)][_identity];
         bool isReleased = block.timestamp >= lockup.releaseAt;

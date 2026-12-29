@@ -153,23 +153,23 @@ contract IdentityBlocklistModule is AbstractModuleUpgradeable, AccessManagedOwna
     /// @inheritdoc IModule
     /// @dev Only a delegation is refused here. The other kinds were either judged by {allowedAmount} already or belong
     ///  to an agent, and an unknown one must go through.
-    function afterTransfer(TransferContext calldata _ctx) external view override onlyComplianceCall {
-        bool isDelegation = _ctx.kind == MovementKindLib.DELEGATION;
+    function afterTransfer(TransferContext calldata _context) external view override onlyComplianceCall {
+        bool isDelegation = _context.kind == MovementKindLib.DELEGATION;
         if (!isDelegation) return;
 
-        bool holderBlocked = isIdentityBlocked(msg.sender, _ctx.fromIdentity);
-        require(!holderBlocked, IdentityBlocklistModule_DelegationRefused(_ctx.fromIdentity));
+        bool holderBlocked = isIdentityBlocked(msg.sender, _context.fromIdentity);
+        require(!holderBlocked, IdentityBlocklistModule_DelegationRefused(_context.fromIdentity));
     }
 
     /// @inheritdoc IModule
     /// @dev Refused when either side is blocked. The zero side of a mint can never be on the list. A burn is not
     ///  limited, so the tokens of a blocked investor can be redeemed.
-    function allowedAmount(TransferContext calldata _ctx) external view override returns (uint256) {
-        bool isBurn = _ctx.toIdentity == address(0);
+    function allowedAmount(TransferContext calldata _context) external view override returns (uint256) {
+        bool isBurn = _context.toIdentity == address(0);
         if (isBurn) return type(uint256).max;
 
-        bool senderBlocked = isIdentityBlocked(_ctx.compliance, _ctx.fromIdentity);
-        bool recipientBlocked = isIdentityBlocked(_ctx.compliance, _ctx.toIdentity);
+        bool senderBlocked = isIdentityBlocked(_context.compliance, _context.fromIdentity);
+        bool recipientBlocked = isIdentityBlocked(_context.compliance, _context.toIdentity);
         return senderBlocked || recipientBlocked ? 0 : type(uint256).max;
     }
 

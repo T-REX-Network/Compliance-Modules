@@ -171,20 +171,20 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
     /// @dev Saves the position each side had before the movement, for its block and for the last checkpoint, and the
     ///  supply before a mint or a burn. Every kind is recorded, an unknown one included: whatever moved the tokens
     ///  changed who owns them.
-    function afterTransfer(TransferContext calldata _ctx) external override onlyComplianceCall {
-        bool ownershipUnchanged = _ctx.fromIdentity == _ctx.toIdentity;
+    function afterTransfer(TransferContext calldata _context) external override onlyComplianceCall {
+        bool ownershipUnchanged = _context.fromIdentity == _context.toIdentity;
         if (ownershipUnchanged) return;
 
         _startHistory(msg.sender);
-        _saveSupplyBefore(_ctx);
+        _saveSupplyBefore(_context);
         IComplianceLedger ledger = IComplianceLedger(msg.sender);
-        if (_ctx.fromIdentity != address(0)) {
-            uint256 positionBefore = ledger.positionOf(_ctx.fromIdentity) + _ctx.amountMax;
-            _savePositionBefore(_ctx.fromIdentity, positionBefore);
+        if (_context.fromIdentity != address(0)) {
+            uint256 positionBefore = ledger.positionOf(_context.fromIdentity) + _context.amountMax;
+            _savePositionBefore(_context.fromIdentity, positionBefore);
         }
-        if (_ctx.toIdentity != address(0)) {
-            uint256 positionBefore = ledger.positionOf(_ctx.toIdentity) - _ctx.amountMax;
-            _savePositionBefore(_ctx.toIdentity, positionBefore);
+        if (_context.toIdentity != address(0)) {
+            uint256 positionBefore = ledger.positionOf(_context.toIdentity) - _context.amountMax;
+            _savePositionBefore(_context.toIdentity, positionBefore);
         }
     }
 
@@ -325,14 +325,14 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
 
     /// @dev Saves the supply before a mint or a burn, the only movements that change it. The token has already counted
     ///  the movement when it calls the compliance.
-    function _saveSupplyBefore(TransferContext calldata _ctx) private {
-        bool isMint = _ctx.fromIdentity == address(0);
-        bool isBurn = _ctx.toIdentity == address(0);
+    function _saveSupplyBefore(TransferContext calldata _context) private {
+        bool isMint = _context.fromIdentity == address(0);
+        bool isBurn = _context.toIdentity == address(0);
         bool supplyUnchanged = !isMint && !isBurn;
         if (supplyUnchanged) return;
 
         uint256 supplyAfter = _totalSupplyOf(msg.sender);
-        uint256 supplyBefore = isMint ? supplyAfter - _ctx.amountMax : supplyAfter + _ctx.amountMax;
+        uint256 supplyBefore = isMint ? supplyAfter - _context.amountMax : supplyAfter + _context.amountMax;
         _saveOnce(
             _getCheckpointStorage().timedSupplies[msg.sender][getNonce(msg.sender)], block.timestamp, supplyBefore
         );

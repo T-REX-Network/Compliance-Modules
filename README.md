@@ -80,12 +80,13 @@ forge test
 hooks (commit message check, `forge fmt --check`).
 
 ```
-├── contracts/modules/   # one file per module
-├── test/modules/        # one test file per module
-├── test/helpers/        # the T-REX suite the tests run against
-├── scripts/             # deployment scripts
-├── deployments/         # deployed addresses, per network
-├── docs/                # how to write a module
+├── contracts/modules/     # one file per module
+├── contracts/interfaces/  # what other contracts import to call a module
+├── test/modules/          # one test file per module
+├── test/helpers/          # the T-REX suite the tests run against
+├── scripts/               # deployment scripts
+├── deployments/           # deployed addresses, per network
+├── docs/                  # how to write a module
 └── CHANGELOG.md
 ```
 
@@ -95,9 +96,9 @@ hooks (commit message check, `forge fmt --check`).
 npm install @t-rex-network/compliance-modules
 ```
 
-The package holds the sources under `contracts/modules/` and the Foundry artifacts, ABI and bytecode, under
-`out/<Module>.sol/<Module>.json`. To compile against the sources, install the T-REX, ONCHAINID and OpenZeppelin
-packages next to it and map the import prefixes the sources use:
+The package holds the sources under `contracts/modules/` and `contracts/interfaces/`, and the Foundry artifacts,
+ABI and bytecode, under `out/<Module>.sol/<Module>.json`. To compile against the sources, install the T-REX,
+ONCHAINID and OpenZeppelin packages next to it and map the import prefixes the sources use:
 
 ```bash
 npm install @t-rex-network/t-rex@5.0.2 @t-rex-network/onchainid@3.1.0-beta2 \

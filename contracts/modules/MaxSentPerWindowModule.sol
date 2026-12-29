@@ -147,23 +147,25 @@ contract MaxSentPerWindowModule is AbstractModuleUpgradeable, AccessManagedOwnab
     /// @inheritdoc IModule
     /// @dev Adds what was sent to the identity's window, opening a new one when the last has closed. A settlement
     ///  counts in the window it lands in.
-    function afterTransfer(TransferContext calldata _ctx) external override onlyComplianceCall {
-        if (!_isInvestorSending(_ctx)) return;
+    function afterTransfer(TransferContext calldata _context) external override onlyComplianceCall {
+        if (!_isInvestorSending(_context)) return;
 
-        uint256 alreadySent = sentInWindow(msg.sender, _ctx.fromIdentity);
-        SentAmount storage sent = _getMaxSentStorage().sentAmounts[msg.sender][getNonce(msg.sender)][_ctx.fromIdentity];
+        uint256 alreadySent = sentInWindow(msg.sender, _context.fromIdentity);
+        SentAmount storage sent =
+            _getMaxSentStorage().sentAmounts[msg.sender][getNonce(msg.sender)][_context.fromIdentity];
         if (!_isWindowOpen(msg.sender, sent.windowOpenedAt)) sent.windowOpenedAt = block.timestamp;
-        sent.amount = alreadySent + _ctx.amountMax;
+        sent.amount = alreadySent + _context.amountMax;
     }
 
     /// @inheritdoc IModule
     /// @dev The room left in the sender's window, less what open validations already promise out.
-    function allowedAmount(TransferContext calldata _ctx) external view override returns (uint256) {
-        if (!_isInvestorSending(_ctx)) return type(uint256).max;
+    function allowedAmount(TransferContext calldata _context) external view override returns (uint256) {
+        if (!_isInvestorSending(_context)) return type(uint256).max;
 
-        (uint256 maxSent,) = windowOf(_ctx.compliance);
-        uint256 leftInWindow = Math.saturatingSub(maxSent, sentInWindow(_ctx.compliance, _ctx.fromIdentity));
-        return Math.saturatingSub(leftInWindow, IComplianceLedger(_ctx.compliance).pendingOutOf(_ctx.fromIdentity));
+        (uint256 maxSent,) = windowOf(_context.compliance);
+        uint256 leftInWindow = Math.saturatingSub(maxSent, sentInWindow(_context.compliance, _context.fromIdentity));
+        return
+            Math.saturatingSub(leftInWindow, IComplianceLedger(_context.compliance).pendingOutOf(_context.fromIdentity));
     }
 
     /// @inheritdoc IModule
@@ -201,6 +203,7 @@ contract MaxSentPerWindowModule is AbstractModuleUpgradeable, AccessManagedOwnab
     /// @dev What an identity has sent in its open window: zero once the window has closed.
     /// @param _compliance compliance to look up
     /// @param _identity ONCHAINID to look up
+    /// @return amount of tokens counted in the open window
     function sentInWindow(address _compliance, address _identity) public view returns (uint256) {
         SentAmount storage sent = _getMaxSentStorage().sentAmounts[_compliance][getNonce(_compliance)][_identity];
         return _isWindowOpen(_compliance, sent.windowOpenedAt) ? sent.amount : 0;
@@ -232,11 +235,11 @@ contract MaxSentPerWindowModule is AbstractModuleUpgradeable, AccessManagedOwnab
 
     /// @dev Whether the movement is an investor sending tokens to someone else. The rule and the count both ask this,
     ///  so what is limited is exactly what is counted.
-    function _isInvestorSending(TransferContext calldata _ctx) private pure returns (bool) {
-        bool isRelocation = _ctx.fromIdentity == _ctx.toIdentity;
+    function _isInvestorSending(TransferContext calldata _context) private pure returns (bool) {
+        bool isRelocation = _context.fromIdentity == _context.toIdentity;
         if (isRelocation) return false;
 
-        return _ctx.kind == MovementKindLib.TRANSFER || _ctx.kind == MovementKindLib.CROSS_CHAIN;
+        return _context.kind == MovementKindLib.TRANSFER || _context.kind == MovementKindLib.CROSS_CHAIN;
     }
 
     /// @dev Resolves the ERC-7201 namespaced storage of this module.
