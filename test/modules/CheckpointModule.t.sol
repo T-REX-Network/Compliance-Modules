@@ -413,8 +413,68 @@ contract CheckpointModuleTest is ModuleSuiteTest {
         _nextBlock();
         _forceRemoveModule();
 
-        vm.expectRevert(_notTracking());
-        checkpointModule.positionAtTimestamp(address(boundCompliance), address(aliceIdentity), timestamp);
+        _expectTimestampRefused(timestamp, _notTracking());
+    }
+
+    // ==== totalSupplyAtTimestamp Tests ====
+
+    /// @notice Every movement of a block counts, those after a checkpoint of the same block included.
+    function test_totalSupplyAtTimestamp_Success_WhenMintedAfterACheckpointInTheSameBlock() public {
+        uint256 recordDate = _nextBlock();
+        uint256 checkpointId = _takeCheckpoint();
+        _mint(charlie, 50);
+        _burn(bob, 20);
+        _nextBlock();
+        _mint(alice, 775);
+
+        (, uint256 supplyAtCheckpoint) = checkpointModule.checkpointOf(address(boundCompliance), checkpointId);
+        assertEq(supplyAtCheckpoint, 150);
+        assertEq(_supplyAtTimestamp(recordDate), 180);
+    }
+
+    function test_totalSupplyAtTimestamp_Success_WhenReadOneSecondBeforeABurn() public {
+        _takeCheckpoint();
+        uint256 burnedAt = _nextBlock();
+        _burn(bob, 50);
+        _nextBlock();
+
+        assertEq(_supplyAtTimestamp(burnedAt - 1), 150);
+        assertEq(_supplyAtTimestamp(burnedAt), 100);
+    }
+
+    /// @notice What was saved under the first binding must not answer for the second.
+    function test_totalSupplyAtTimestamp_Success_WhenMintedAfterASecondBinding() public {
+        _mint(alice, 1);
+        _nextBlock();
+        _removeModule();
+        _burn(bob, 50);
+        _bindModule();
+        _takeCheckpoint();
+        uint256 newStart = block.timestamp;
+        uint256 mintedAt = _nextBlock();
+        _mint(charlie, 9);
+        _nextBlock();
+
+        assertEq(_supplyAtTimestamp(newStart), 101);
+        assertEq(_supplyAtTimestamp(mintedAt), 110);
+    }
+
+    function test_supplyAndPositions_Success_WhenACouponIsPaidFromATimestamp() public {
+        uint256 couponAmount = 1_000_000;
+        uint256 recordDate = _nextBlock();
+        _takeCheckpoint();
+        _mint(charlie, 50);
+        _nextBlock();
+        _mint(alice, 775);
+        _transfer(bob, charlie, 50);
+
+        uint256[] memory positions =
+            checkpointModule.positionsAtTimestamp(address(boundCompliance), _identities(), recordDate);
+        uint256 supply = _supplyAtTimestamp(recordDate);
+
+        assertEq(couponAmount * positions[0] / supply, 500_000, "alice held 100 of 200");
+        assertEq(couponAmount * positions[1] / supply, 250_000, "bob held 50 of 200");
+        assertEq(couponAmount * positions[2] / supply, 250_000, "charlie held 50 of 200");
     }
 
     // ==== The history against a model ====
@@ -492,13 +552,36 @@ contract CheckpointModuleTest is ModuleSuiteTest {
         checkpointModule.takeCheckpoint(address(boundCompliance));
     }
 
-    function _expectTimestampNotPast(uint256 timestamp) private {
-        vm.expectRevert(abi.encodeWithSelector(ICheckpointModule.CheckpointModule_TimestampNotPast.selector, timestamp));
+    function _supplyAtTimestamp(uint256 timestamp) private view returns (uint256) {
+        return checkpointModule.totalSupplyAtTimestamp(address(boundCompliance), timestamp);
+    }
+
+    function _identities() private view returns (address[] memory identities) {
+        identities = new address[](3);
+        identities[0] = address(aliceIdentity);
+        identities[1] = address(bobIdentity);
+        identities[2] = address(charlieIdentity);
+    }
+
+    /// @dev The three reads by timestamp refuse the same way.
+    function _expectTimestampRefused(uint256 timestamp, bytes memory reason) private {
+        vm.expectRevert(reason);
         checkpointModule.positionAtTimestamp(address(boundCompliance), address(aliceIdentity), timestamp);
+        vm.expectRevert(reason);
+        checkpointModule.positionsAtTimestamp(address(boundCompliance), new address[](0), timestamp);
+        vm.expectRevert(reason);
+        checkpointModule.totalSupplyAtTimestamp(address(boundCompliance), timestamp);
+    }
+
+    function _expectTimestampNotPast(uint256 timestamp) private {
+        _expectTimestampRefused(
+            timestamp, abi.encodeWithSelector(ICheckpointModule.CheckpointModule_TimestampNotPast.selector, timestamp)
+        );
     }
 
     function _expectBeforeHistory(uint256 timestamp, uint256 historyStart) private {
-        vm.expectRevert(
+        _expectTimestampRefused(
+            timestamp,
             abi.encodeWithSelector(
                 ICheckpointModule.CheckpointModule_BeforeHistory.selector,
                 address(boundCompliance),
@@ -506,7 +589,6 @@ contract CheckpointModuleTest is ModuleSuiteTest {
                 historyStart
             )
         );
-        checkpointModule.positionAtTimestamp(address(boundCompliance), address(aliceIdentity), timestamp);
     }
 
     function _assertPositionsAtTimestamp(uint256 timestamp, uint256 ofAlice, uint256 ofBob, uint256 ofCharlie)
@@ -514,11 +596,14 @@ contract CheckpointModuleTest is ModuleSuiteTest {
         view
     {
         address compliance = address(boundCompliance);
-        assertEq(checkpointModule.positionAtTimestamp(compliance, address(aliceIdentity), timestamp), ofAlice, "alice");
-        assertEq(checkpointModule.positionAtTimestamp(compliance, address(bobIdentity), timestamp), ofBob, "bob");
-        assertEq(
-            checkpointModule.positionAtTimestamp(compliance, address(charlieIdentity), timestamp), ofCharlie, "charlie"
-        );
+        uint256[] memory positions = checkpointModule.positionsAtTimestamp(compliance, _identities(), timestamp);
+
+        assertEq(positions[0], ofAlice, "alice");
+        assertEq(positions[1], ofBob, "bob");
+        assertEq(positions[2], ofCharlie, "charlie");
+        uint256 aloneForAlice = checkpointModule.positionAtTimestamp(compliance, address(aliceIdentity), timestamp);
+        assertEq(aloneForAlice, ofAlice, "read alone");
+        assertEq(_supplyAtTimestamp(timestamp), ofAlice + ofBob + ofCharlie, "sum of positions");
     }
 
     function _moveAtRandom(uint256 seed) private {
@@ -539,17 +624,13 @@ contract CheckpointModuleTest is ModuleSuiteTest {
     }
 
     function _assertPositionsAt(uint256 checkpointId, uint256 ofAlice, uint256 ofBob, uint256 ofCharlie) private view {
-        address[] memory identities = new address[](3);
-        identities[0] = address(aliceIdentity);
-        identities[1] = address(bobIdentity);
-        identities[2] = address(charlieIdentity);
-
-        uint256[] memory positions = checkpointModule.positionsAt(address(boundCompliance), identities, checkpointId);
+        uint256[] memory positions = checkpointModule.positionsAt(address(boundCompliance), _identities(), checkpointId);
 
         assertEq(positions[0], ofAlice, "alice");
         assertEq(positions[1], ofBob, "bob");
         assertEq(positions[2], ofCharlie, "charlie");
-        uint256 aloneForAlice = checkpointModule.positionAt(address(boundCompliance), identities[0], checkpointId);
+        uint256 aloneForAlice =
+            checkpointModule.positionAt(address(boundCompliance), address(aliceIdentity), checkpointId);
         assertEq(aloneForAlice, ofAlice, "read alone");
     }
 

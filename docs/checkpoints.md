@@ -1,13 +1,16 @@
 # Checkpoints
 
-`CheckpointModule` answers two questions about an identity, over every wallet and every chain:
+`CheckpointModule` gives what a payer needs, over every wallet and every chain, in two ways:
 
-| Question | Function | Exact at |
+| | At a checkpoint | At a past timestamp |
 |---|---|---|
-| What did it own at a checkpoint? | `positionAt`, `positionsAt` | the moment `takeCheckpoint` ran |
-| What did it own at a past timestamp? | `positionAtTimestamp` | the end of that block |
+| What did an identity own? | `positionAt`, `positionsAt` | `positionAtTimestamp`, `positionsAtTimestamp` |
+| What was the supply? | `checkpointOf` | `totalSupplyAtTimestamp` |
+| Exact at | the moment `takeCheckpoint` ran | the end of that block |
+| Who acts at the record date? | a holder of the role below | nobody |
 
-Use a checkpoint to pay: it also keeps the supply to divide by. Use a timestamp to look back without planning ahead.
+To pay pro rata, read the positions and the supply from the same column. Never mix them: tokens minted in the block of a
+checkpoint, after it, are in the positions of the timestamp and not in the supply of the checkpoint.
 
 ## Who may take a checkpoint
 

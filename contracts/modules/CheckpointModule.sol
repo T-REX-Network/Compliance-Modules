@@ -82,10 +82,10 @@ import { ICheckpointModule } from "../interfaces/ICheckpointModule.sol";
 ///
 /// Taking a checkpoint writes one record, whatever the number of holders. The position an identity had is saved
 /// on its first movement after the checkpoint; until then its position on the ledger is still the answer. The same
-/// is done for every block with a movement, so a position can also be read at any past timestamp. That history
-/// costs storage on every transfer, checkpoint or not.
+/// is done for every block with a movement, and for the supply on every block with a mint or a burn, so both can also be
+/// read at any past timestamp. That history costs storage on every transfer, checkpoint or not.
 ///
-/// It refuses no movement, as long as a position fits in 208 bits. Positions are per identity: a recovery to another
+/// It refuses no movement, as long as the supply fits in 208 bits. Positions are per identity: a recovery to another
 /// wallet of the investor changes nothing, and tokens in flight between chains count for the sender until the
 /// validation settles.
 ///
@@ -96,7 +96,7 @@ import { ICheckpointModule } from "../interfaces/ICheckpointModule.sol";
 /// can hold it and nothing else.
 ///
 /// A payer trusts two more roles: the one that upgrades this module, and the owner of the compliance, who can reach
-/// {afterTransfer} through `callModuleFunction` and save a position nobody had.
+/// {afterTransfer} through `callModuleFunction` and save a position nobody had, or a false supply for a timestamp.
 contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
     using Checkpoints for Checkpoints.Trace208;
@@ -126,6 +126,8 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
             timedPositions;
         /// Timestamp from which every movement is known. Zero until the first movement or checkpoint.
         mapping(address compliance => mapping(uint256 nonce => uint256 timestamp)) historyStart;
+        /// Supply before the first mint or burn of a block, keyed by the timestamp of that block.
+        mapping(address compliance => mapping(uint256 nonce => Checkpoints.Trace208)) timedSupplies;
     }
 
     // keccak256(abi.encode(uint256(keccak256("erc3643.storage.CheckpointModule")) - 1)) & ~bytes32(uint256(0xff))
@@ -153,7 +155,7 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
     {
         _requireCheckpointRole(_compliance);
         _requireTracking(_compliance);
-        uint256 totalSupply = IERC20(IModularCompliance(_compliance).getTokenBound()).totalSupply();
+        uint256 totalSupply = _totalSupplyOf(_compliance);
 
         CheckpointStorage storage $ = _getCheckpointStorage();
         checkpointId = $.latestCheckpoint[_compliance] + 1;
@@ -166,13 +168,15 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
     }
 
     /// @inheritdoc IModule
-    /// @dev Saves the position each side had before the movement, for its block and for the last checkpoint. Every kind
-    ///  is recorded, an unknown one included: whatever moved the tokens changed who owns them.
+    /// @dev Saves the position each side had before the movement, for its block and for the last checkpoint, and the
+    ///  supply before a mint or a burn. Every kind is recorded, an unknown one included: whatever moved the tokens
+    ///  changed who owns them.
     function afterTransfer(TransferContext calldata _ctx) external override onlyComplianceCall {
         bool ownershipUnchanged = _ctx.fromIdentity == _ctx.toIdentity;
         if (ownershipUnchanged) return;
 
         _startHistory(msg.sender);
+        _saveSupplyBefore(_ctx);
         IComplianceLedger ledger = IComplianceLedger(msg.sender);
         if (_ctx.fromIdentity != address(0)) {
             uint256 positionBefore = ledger.positionOf(_ctx.fromIdentity) + _ctx.amountMax;
@@ -225,18 +229,34 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         view
         returns (uint256)
     {
-        uint256 historyStart = historyStartOf(_compliance);
-        bool historyHasStarted = historyStart != 0;
-        bool isCovered = historyHasStarted && _timestamp >= historyStart;
+        _requireReadableTimestamp(_compliance, _timestamp);
+        return _positionAtTimestamp(_compliance, _identity, _timestamp);
+    }
 
-        _requireTracking(_compliance);
-        require(_timestamp < block.timestamp, CheckpointModule_TimestampNotPast(_timestamp));
-        require(isCovered, CheckpointModule_BeforeHistory(_compliance, _timestamp, historyStart));
+    /// @inheritdoc ICheckpointModule
+    function positionsAtTimestamp(address _compliance, address[] calldata _identities, uint256 _timestamp)
+        external
+        view
+        returns (uint256[] memory positions)
+    {
+        _requireReadableTimestamp(_compliance, _timestamp);
+        positions = new uint256[](_identities.length);
+        for (uint256 i = 0; i < _identities.length; i++) {
+            positions[i] = _positionAtTimestamp(_compliance, _identities[i], _timestamp);
+        }
+    }
 
-        Checkpoints.Trace208 storage timedPositions =
-            _getCheckpointStorage().timedPositions[_compliance][getNonce(_compliance)][_identity];
+    /// @inheritdoc ICheckpointModule
+    function totalSupplyAtTimestamp(address _compliance, uint256 _timestamp) external view returns (uint256) {
+        _requireReadableTimestamp(_compliance, _timestamp);
+        Checkpoints.Trace208 storage timedSupplies =
+            _getCheckpointStorage().timedSupplies[_compliance][getNonce(_compliance)];
         uint256 firstLaterTimestamp = _timestamp + 1;
-        return _positionBeforeKey(timedPositions, firstLaterTimestamp, _compliance, _identity);
+        (, uint48 lastSavedTimestamp,) = timedSupplies.latestCheckpoint();
+        bool changedSince = lastSavedTimestamp >= firstLaterTimestamp;
+        if (changedSince) return timedSupplies.lowerLookup(SafeCast.toUint48(firstLaterTimestamp));
+
+        return _totalSupplyOf(_compliance);
     }
 
     /// @inheritdoc IModule
@@ -303,14 +323,29 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         }
     }
 
-    /// @dev A later movement under the same key must not overwrite the position: only the first one knows what the
-    ///  identity owned before.
-    function _saveOnce(Checkpoints.Trace208 storage _positions, uint256 _key, uint256 _positionBefore) private {
-        (bool hasSaved, uint48 lastSavedKey,) = _positions.latestCheckpoint();
+    /// @dev Saves the supply before a mint or a burn, the only movements that change it. The token has already counted
+    ///  the movement when it calls the compliance.
+    function _saveSupplyBefore(TransferContext calldata _ctx) private {
+        bool isMint = _ctx.fromIdentity == address(0);
+        bool isBurn = _ctx.toIdentity == address(0);
+        bool supplyUnchanged = !isMint && !isBurn;
+        if (supplyUnchanged) return;
+
+        uint256 supplyAfter = _totalSupplyOf(msg.sender);
+        uint256 supplyBefore = isMint ? supplyAfter - _ctx.amountMax : supplyAfter + _ctx.amountMax;
+        _saveOnce(
+            _getCheckpointStorage().timedSupplies[msg.sender][getNonce(msg.sender)], block.timestamp, supplyBefore
+        );
+    }
+
+    /// @dev A later movement under the same key must not overwrite the amount: only the first one knows what it was
+    ///  before.
+    function _saveOnce(Checkpoints.Trace208 storage _history, uint256 _key, uint256 _amountBefore) private {
+        (bool hasSaved, uint48 lastSavedKey,) = _history.latestCheckpoint();
         bool alreadySaved = hasSaved && lastSavedKey == _key;
         if (alreadySaved) return;
 
-        _positions.push(SafeCast.toUint48(_key), SafeCast.toUint208(_positionBefore));
+        _history.push(SafeCast.toUint48(_key), SafeCast.toUint208(_amountBefore));
     }
 
     /// @dev The first position saved at or after the checkpoint is what the identity owned then.
@@ -318,6 +353,18 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         Checkpoints.Trace208 storage savedPositions =
             _getCheckpointStorage().savedPositions[_compliance][getNonce(_compliance)][_identity];
         return _positionBeforeKey(savedPositions, _checkpointId, _compliance, _identity);
+    }
+
+    /// @dev The position saved by the first block after the timestamp is what the identity owned when it ended.
+    function _positionAtTimestamp(address _compliance, address _identity, uint256 _timestamp)
+        private
+        view
+        returns (uint256)
+    {
+        Checkpoints.Trace208 storage timedPositions =
+            _getCheckpointStorage().timedPositions[_compliance][getNonce(_compliance)][_identity];
+        uint256 firstLaterTimestamp = _timestamp + 1;
+        return _positionBeforeKey(timedPositions, firstLaterTimestamp, _compliance, _identity);
     }
 
     /// @dev What the identity owned before its first movement saved at `_key` or later. None saved means it has not
@@ -333,6 +380,11 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         if (movedSince) return _positions.lowerLookup(SafeCast.toUint48(_key));
 
         return IComplianceLedger(_compliance).positionOf(_identity);
+    }
+
+    /// @dev Supply of the token bound to the compliance, every chain included.
+    function _totalSupplyOf(address _compliance) private view returns (uint256) {
+        return IERC20(IModularCompliance(_compliance).getTokenBound()).totalSupply();
     }
 
     /// @dev The role is read on the compliance, not on this module: the module is shared, and a role on it would let
@@ -360,6 +412,17 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
         require(wasTaken, CheckpointModule_UnknownCheckpoint(_compliance, _checkpointId));
         require(takenUnderThisBinding, CheckpointModule_UnknownCheckpoint(_compliance, _checkpointId));
         _requireTracking(_compliance);
+    }
+
+    /// @dev A timestamp can be read once its block is over, and from the first movement the module knows.
+    function _requireReadableTimestamp(address _compliance, uint256 _timestamp) private view {
+        uint256 historyStart = historyStartOf(_compliance);
+        bool historyHasStarted = historyStart != 0;
+        bool isCovered = historyHasStarted && _timestamp >= historyStart;
+
+        _requireTracking(_compliance);
+        require(_timestamp < block.timestamp, CheckpointModule_TimestampNotPast(_timestamp));
+        require(isCovered, CheckpointModule_BeforeHistory(_compliance, _timestamp, historyStart));
     }
 
     /// @dev Resolves the ERC-7201 namespaced storage of this module.
