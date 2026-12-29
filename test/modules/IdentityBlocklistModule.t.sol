@@ -210,7 +210,41 @@ contract IdentityBlocklistModuleTest is ModuleSuiteTest {
         assertEq(blocklistModule.allowedAmount(_context(aliceIdentity, bobIdentity, 1, UNKNOWN_KIND)), 0);
     }
 
+    function test_afterTransfer_Success_WhenTheKindIsUnknown() public {
+        _blockAlice();
+        vm.prank(address(boundCompliance));
+        blocklistModule.afterTransfer(_context(aliceIdentity, aliceIdentity, 1, UNKNOWN_KIND));
+    }
+
+    function test_afterTransfer_RevertWhen_CalledDirectly() public {
+        vm.expectRevert(ErrorsLib.OnlyBoundComplianceCanCall.selector);
+        blocklistModule.afterTransfer(_context(aliceIdentity, aliceIdentity, 1, MovementKindLib.DELEGATION));
+    }
+
     // ==== Cross-chain Tests ====
+
+    /// @notice No rule is asked about a delegation, so the module refuses it when it is told about it.
+    function test_delegateOut_RevertWhen_TheHolderIsBlocked() public {
+        _mint(alice, POSITION);
+        _blockAlice();
+
+        _expectDelegationRefused(alice);
+        _expectDelegationRefused(agent);
+
+        assertEq(token.balanceOf(alice), POSITION, "nothing left this chain");
+    }
+
+    function test_delegateOut_Success_WhenTheHolderIsNotBlocked() public {
+        _mint(alice, POSITION);
+        _blockAlice();
+        _callModule(abi.encodeCall(IdentityBlocklistModule.unblockIdentity, (address(aliceIdentity))));
+
+        vm.prank(alice);
+        token.delegateOut(alice, aliceSat, POSITION);
+
+        assertEq(token.balanceOf(alice), 0);
+        assertEq(_position(aliceIdentity), POSITION);
+    }
 
     function test_requestTransferValidation_RevertWhen_TheSenderIsBlocked() public {
         _fundAliceSatellite(POSITION);
@@ -235,6 +269,17 @@ contract IdentityBlocklistModuleTest is ModuleSuiteTest {
         _callModule(abi.encodeCall(IdentityBlocklistModule.blockIdentity, (address(aliceIdentity))));
     }
 
+    /// @dev `caller` asks to move Alice's tokens to her satellite wallet.
+    function _expectDelegationRefused(address caller) private {
+        vm.prank(caller);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IdentityBlocklistModule.IdentityBlocklistModule_DelegationRefused.selector, address(aliceIdentity)
+            )
+        );
+        token.delegateOut(alice, aliceSat, POSITION);
+    }
+
     function _isAliceBlocked() private view returns (bool) {
         return blocklistModule.isIdentityBlocked(address(boundCompliance), address(aliceIdentity));
     }
@@ -249,8 +294,10 @@ contract IdentityBlocklistModuleTest is ModuleSuiteTest {
         return "IdentityBlocklistModule";
     }
 
-    function _expectedTypes() internal pure override returns (IModule.ModuleType[] memory) {
-        return _oneType(IModule.ModuleType.RULE);
+    function _expectedTypes() internal pure override returns (IModule.ModuleType[] memory types) {
+        types = new IModule.ModuleType[](2);
+        types[0] = IModule.ModuleType.RULE;
+        types[1] = IModule.ModuleType.TRACKER;
     }
 
 }

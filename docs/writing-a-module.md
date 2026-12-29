@@ -81,7 +81,8 @@ asked about those two, so a `RULE` only ever sees `TRANSFER`, `MINT` and `CROSS_
 `DELEGATION` is a holder moving native balance onto a satellite wallet of the same identity, reported with
 `fromWallet == toWallet`, both the native wallet, and no rule asked: location changes, ownership does not, and the
 position does not move. A tracker of the investor's own activity leaves it out like `FORCED_TRANSFER` and
-`RECOVERY`; a holder count sees no change of ownership.
+`RECOVERY`; a holder count sees no change of ownership. A module that has to stop a delegation is a `TRACKER` that
+reverts on it, as `IdentityBlocklistModule` does.
 
 The way back, a recall answered by a satellite's burn proof, is not a movement and no module is told. Before the
 credit lands the token calls `syncOwner(nativeWallet)`, which settles who owns that wallet: an empty wallet the

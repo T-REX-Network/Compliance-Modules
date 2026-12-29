@@ -59,6 +59,7 @@
 
 pragma solidity 0.8.30;
 
+import { MovementKindLib } from "@trex/contracts/compliance/modular/MovementKindLib.sol";
 import { AbstractModuleUpgradeable } from "@trex/contracts/compliance/modular/modules/AbstractModuleUpgradeable.sol";
 import { IModule } from "@trex/contracts/compliance/modular/modules/IModule.sol";
 import { ErrorsLib } from "@trex/contracts/libraries/ErrorsLib.sol";
@@ -68,16 +69,20 @@ import {
 } from "@trex/contracts/utils/AccessManagedOwnableUpgradeable.sol";
 
 /// @title IdentityBlocklistModule
-/// @dev Refuses transfers and mints that involve an identity the issuer has blocked, per compliance.
+/// @dev Refuses transfers, mints and delegations that involve an identity the issuer has blocked, per compliance.
 ///
 /// Blocking an identity covers every wallet it has, here and on satellites, wallets it links later included, where
 /// freezing an address on the token covers that address alone. The issuer keeps the list: no outside screening
 /// service is consulted.
 ///
+/// A blocked investor cannot move tokens to a satellite either. The compliance asks no rule about a delegation, so the
+/// module is a `TRACKER` too and reverts when it is told about one, whoever asked for it, an agent included.
+///
 /// An agent can still burn, recover or force-transfer the tokens, since no rule is asked there. A cross-chain
-/// validation issued before the block is not withdrawn: it may settle until it expires. Neither is a relocation
-/// between two satellite wallets of the identity refused, since the compliance asks no rule about one. The list is
-/// about owners: whether a wallet may execute for someone else is a `SPENDER` module's question.
+/// validation issued before the block is not withdrawn: the satellite may execute it until it expires, and its
+/// settlement is applied whenever it lands. Neither is a relocation between two satellite wallets of the identity
+/// refused, since the compliance asks no rule about one. The list is about owners: whether a wallet may execute for
+/// someone else is a `SPENDER` module's question.
 contract IdentityBlocklistModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
     /// @dev Emitted when an identity is blocked.
@@ -97,6 +102,10 @@ contract IdentityBlocklistModule is AbstractModuleUpgradeable, AccessManagedOwna
     /// @dev Reverts when the identity is not on the list.
     /// @param identity ONCHAINID that was given
     error IdentityBlocklistModule_NotBlocked(address identity);
+
+    /// @dev Reverts when tokens of a blocked identity are sent to a satellite.
+    /// @param identity ONCHAINID that is blocked
+    error IdentityBlocklistModule_DelegationRefused(address identity);
 
     /// @custom:storage-location erc7201:erc3643.storage.IdentityBlocklistModule
     struct BlocklistStorage {
@@ -142,6 +151,17 @@ contract IdentityBlocklistModule is AbstractModuleUpgradeable, AccessManagedOwna
     }
 
     /// @inheritdoc IModule
+    /// @dev Only a delegation is refused here. The other kinds were either judged by {allowedAmount} already or belong
+    ///  to an agent, and an unknown one must go through.
+    function afterTransfer(TransferContext calldata _ctx) external view override onlyComplianceCall {
+        bool isDelegation = _ctx.kind == MovementKindLib.DELEGATION;
+        if (!isDelegation) return;
+
+        bool holderBlocked = isIdentityBlocked(msg.sender, _ctx.fromIdentity);
+        require(!holderBlocked, IdentityBlocklistModule_DelegationRefused(_ctx.fromIdentity));
+    }
+
+    /// @inheritdoc IModule
     /// @dev Refused when either side is blocked. The zero side of a mint can never be on the list. A burn is not
     ///  limited, so the tokens of a blocked investor can be redeemed.
     function allowedAmount(TransferContext calldata _ctx) external view override returns (uint256) {
@@ -155,8 +175,9 @@ contract IdentityBlocklistModule is AbstractModuleUpgradeable, AccessManagedOwna
 
     /// @inheritdoc IModule
     function moduleTypes() external pure returns (ModuleType[] memory types) {
-        types = new ModuleType[](1);
+        types = new ModuleType[](2);
         types[0] = ModuleType.RULE;
+        types[1] = ModuleType.TRACKER;
     }
 
     /// @inheritdoc IModule
@@ -178,6 +199,7 @@ contract IdentityBlocklistModule is AbstractModuleUpgradeable, AccessManagedOwna
     /// @dev Whether an identity is on the list of `_compliance`.
     /// @param _compliance compliance to look up
     /// @param _identity ONCHAINID to look up
+    /// @return true when the identity is on the list
     function isIdentityBlocked(address _compliance, address _identity) public view returns (bool) {
         return _getBlocklistStorage().blockedIdentities[_compliance][getNonce(_compliance)][_identity];
     }
