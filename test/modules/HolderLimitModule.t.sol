@@ -141,6 +141,9 @@ contract HolderLimitModuleTest is ModuleSuiteTest {
 
         assertEq(holderLimitModule.holderLimitOf(address(boundCompliance)), 0);
         _expectMintRefused(bob, 1);
+
+        _callModule(abi.encodeCall(HolderLimitModule.setHolderLimit, (HOLDER_LIMIT)));
+        _mint(bob, 1);
     }
 
     function test_afterTransfer_RevertWhen_CalledDirectly() public {
@@ -200,6 +203,12 @@ contract HolderLimitModuleTest is ModuleSuiteTest {
         _mint(charlie, 1);
 
         assertEq(_holderCount(), 2);
+    }
+
+    function test_allowedAmount_HasNoLimit_WhenTheMovementIsABurn() public {
+        _bindAtTheLimit();
+        IModule.TransferContext memory ctx = _context(aliceIdentity, IIdentity(address(0)), 1, MovementKindLib.BURN);
+        assertEq(holderLimitModule.allowedAmount(ctx), NO_LIMIT);
     }
 
     // ==== What counts as one holder ====

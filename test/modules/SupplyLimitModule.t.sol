@@ -106,6 +106,9 @@ contract SupplyLimitModuleTest is ModuleSuiteTest {
 
         assertEq(supplyLimitModule.supplyLimitOf(address(boundCompliance)), 0);
         _expectMintRefused(bob, 1);
+
+        _callModule(abi.encodeCall(SupplyLimitModule.setSupplyLimit, (SUPPLY_LIMIT)));
+        _mint(bob, 1);
     }
 
     // ==== Mint Tests ====

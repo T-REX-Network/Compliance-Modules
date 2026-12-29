@@ -166,6 +166,15 @@ contract LockupModuleTest is ModuleSuiteTest {
         _callModule(abi.encodeCall(LockupModule.removeLockup, (address(aliceIdentity))));
     }
 
+    function test_removeLockup_RevertWhen_TheLockHasEnded() public {
+        _bindAndLockAlice();
+        vm.warp(releaseAt);
+        vm.expectRevert(
+            abi.encodeWithSelector(LockupModule.LockupModule_NothingLocked.selector, address(aliceIdentity))
+        );
+        _callModule(abi.encodeCall(LockupModule.removeLockup, (address(aliceIdentity))));
+    }
+
     function test_removeLockup_RevertWhen_CalledDirectly() public {
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.OnlyBoundComplianceCanCall.selector);
@@ -177,9 +186,11 @@ contract LockupModuleTest is ModuleSuiteTest {
         _removeModule();
         _bindModule();
 
-        _transfer(alice, bob, POSITION);
+        _transfer(alice, bob, FREE + 1);
+        assertEq(token.balanceOf(bob), FREE + 1);
 
-        assertEq(token.balanceOf(bob), POSITION);
+        _callModule(_lockAlice(LOCKED));
+        _expectTransferRefused(alice, bob, 1);
     }
 
     // ==== Transfer Tests ====

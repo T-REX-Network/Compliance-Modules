@@ -146,7 +146,12 @@ contract IdentityBlocklistModuleTest is ModuleSuiteTest {
         _blockAlice();
         _removeModule();
         _bindModule();
+        assertFalse(_isAliceBlocked());
 
+        _blockAlice();
+        assertTrue(_isAliceBlocked());
+
+        _callModule(abi.encodeCall(IdentityBlocklistModule.unblockIdentity, (address(aliceIdentity))));
         assertFalse(_isAliceBlocked());
     }
 

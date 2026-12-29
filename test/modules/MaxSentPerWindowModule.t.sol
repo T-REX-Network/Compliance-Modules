@@ -125,6 +125,10 @@ contract MaxSentPerWindowModuleTest is ModuleSuiteTest {
 
         assertEq(_sentByAlice(), 0);
         _expectTransferRefused(alice, bob, 1);
+
+        _callModule(abi.encodeCall(MaxSentPerWindowModule.setWindow, (MAX_SENT, DURATION)));
+        _transfer(alice, bob, MAX_SENT);
+        assertEq(_sentByAlice(), MAX_SENT);
     }
 
     function test_afterTransfer_RevertWhen_CalledDirectly() public {

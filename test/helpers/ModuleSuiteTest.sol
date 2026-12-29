@@ -73,10 +73,10 @@ import { Token } from "@trex/contracts/token/Token.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import { SlotDerivation } from "@openzeppelin/contracts/utils/SlotDerivation.sol";
 import { IERC165 } from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
 import { InteropSuiteTest } from "test/helpers/InteropSuiteTest.sol";
-import { TokenLedgerHarness } from "test/helpers/TokenLedgerHarness.sol";
 import { ERC7786GatewayMock } from "test/mocks/ERC7786GatewayMock.sol";
 
 /// @dev The initializer every module has.
@@ -257,12 +257,11 @@ abstract contract ModuleSuiteTest is InteropSuiteTest {
         boundCompliance.discardExpiredValidations(ids);
     }
 
-    /// @dev Mints to Alice and moves the tokens to her satellite wallet: her position grows, her balance does not.
+    /// @dev Mints to Alice, who delegates the tokens to her satellite wallet: her position grows, her balance does not.
     function _fundAliceSatellite(uint256 amount) internal {
-        vm.startPrank(agent);
-        token.mint(alice, amount);
-        TokenLedgerHarness(address(token)).ledgerDelegateOut(alice, aliceSat, amount);
-        vm.stopPrank();
+        _mint(alice, amount);
+        vm.prank(alice);
+        token.delegateOut(alice, aliceSat, amount);
     }
 
     function _registerSecondWallet(IIdentity identity, string memory label) internal returns (address wallet) {
@@ -290,6 +289,14 @@ abstract contract ModuleSuiteTest is InteropSuiteTest {
         assertTrue(IERC165(module).supportsInterface(type(IModule).interfaceId), "IModule");
         assertTrue(IERC165(module).supportsInterface(type(IERC165).interfaceId), "IERC165");
         assertFalse(IERC165(module).supportsInterface(0xffffffff), "the invalid interface id");
+    }
+
+    /// @notice No other test fails on a wrong slot constant, so it is compared with its formula here.
+    function test_storageLocation_Success_WhenItIsTheERC7201Slot() public {
+        bytes32 expectedSlot = SlotDerivation.erc7201Slot(string.concat("erc3643.storage.", _expectedName()));
+        string memory expectedConstant = vm.replace(vm.toString(expectedSlot), "0x", "");
+
+        assertTrue(vm.contains(vm.toString(_newImplementation().code), expectedConstant), "slot in the bytecode");
     }
 
     function test_deployTREXSuite_Success_WhenTheFactoryBindsTheModule() public {
