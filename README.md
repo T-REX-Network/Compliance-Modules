@@ -37,7 +37,7 @@ compliance, the module interface (`IModule`) and the base contract every module 
 | [`HolderLimitModule`](./contracts/modules/HolderLimitModule.sol) | `RULE`, `TRACKER` | Caps how many identities may own the token at once. Binds only while the token has no supply. |
 | [`LockupModule`](./contracts/modules/LockupModule.sol) | `RULE` | Keeps an amount of an identity's tokens from being sold before a release date. |
 | [`MaxSentPerWindowModule`](./contracts/modules/MaxSentPerWindowModule.sol) | `RULE`, `TRACKER` | Caps what one identity may send to others within a window of time. |
-| [`IdentityBlocklistModule`](./contracts/modules/IdentityBlocklistModule.sol) | `RULE`, `TRACKER` | Refuses transfers, mints and moves to a satellite that involve an identity the issuer has blocked, on every wallet it has. |
+| [`IdentityBlocklistModule`](./contracts/modules/IdentityBlocklistModule.sol) | `RULE`, `TRACKER` | Refuses transfers, mints and moves from this chain to a satellite that involve an identity the issuer has blocked, on every wallet it has. |
 | [`CheckpointModule`](./contracts/modules/CheckpointModule.sol) | `TRACKER` | Remembers what every identity owned at a record date, for a dividend or a coupon paid later, and what it owned at a past timestamp. Taking a checkpoint has its own role, see [the docs](./docs/checkpoints.md). Read through [`ICheckpointModule`](./contracts/interfaces/ICheckpointModule.sol). |
 
 The three types (`RULE`, `SPENDER`, `TRACKER`) and everything else needed to write a module are explained in

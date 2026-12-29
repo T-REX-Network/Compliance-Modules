@@ -75,14 +75,15 @@ import {
 /// freezing an address on the token covers that address alone. The issuer keeps the list: no outside screening
 /// service is consulted.
 ///
-/// A blocked investor cannot move tokens to a satellite either. The compliance asks no rule about a delegation, so the
-/// module is a `TRACKER` too and reverts when it is told about one, whoever asked for it, an agent included.
+/// A blocked investor cannot move tokens from this chain to a satellite either. The compliance asks no rule about a
+/// delegation, so the module is a `TRACKER` too and reverts when it is told about one, whoever asked for it, an agent
+/// included.
 ///
 /// An agent can still burn, recover or force-transfer the tokens, since no rule is asked there. A cross-chain
 /// validation issued before the block is not withdrawn: the satellite may execute it until it expires, and its
-/// settlement is applied whenever it lands. Neither is a relocation between two satellite wallets of the identity
-/// refused, since the compliance asks no rule about one. The list is about owners: whether a wallet may execute for
-/// someone else is a `SPENDER` module's question.
+/// settlement is applied whenever it lands. Neither is a relocation from a satellite wallet to another wallet of the
+/// identity refused, here or on a satellite, since the compliance asks no rule about one. The list is about owners:
+/// whether a wallet may execute for someone else is a `SPENDER` module's question.
 contract IdentityBlocklistModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
     /// @dev Emitted when an identity is blocked.

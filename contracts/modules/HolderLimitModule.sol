@@ -76,13 +76,15 @@ import {
 /// number of wallets and chains they hold on.
 ///
 /// The module keeps the count, so it must see every movement from the first mint: it binds only while the token has
-/// no supply. Removing it from a circulating token is final for the same reason.
+/// no supply. Removing it from a circulating token is final for the same reason. Settle or discard every open
+/// validation before binding: the compliance does not publish them, so the module cannot check it.
 ///
-/// A cross-chain validation toward an identity that owns nothing is refused. The satellite executes it later, and
+/// A cross-chain validation toward an identity that has no place is refused. The satellite executes it later, and
 /// nothing on the ledger counts the new holders that open validations would add, so several could pass the cap
 /// together. A new investor enters on this chain. A holder who sells everything while an open validation still
 /// promises them tokens keeps their place. The count can still pass the cap through what no rule may refuse: a
-/// forced transfer, or a settlement that lands after its validation was discarded.
+/// forced transfer, a settlement that lands after its validation was discarded, or one whose receiving wallet
+/// changed identity in the meantime.
 contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
     /// @dev Emitted when the cap of a compliance changes.
@@ -95,7 +97,8 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
         /// The cap per compliance, scoped by the bind nonce so an unbind discards it. Zero means the cap was never
         /// set, which refuses every new holder: bind with `addAndSetModule`.
         mapping(address compliance => mapping(uint256 nonce => uint256)) holderLimit;
-        /// How many identities own the token, or are promised some by an open validation.
+        /// How many identities own the token, or are promised some by an open validation. One whose promise was
+        /// discarded stays counted until its next movement.
         mapping(address compliance => mapping(uint256 nonce => uint256)) holderCount;
         /// The identities the count includes.
         mapping(address compliance => mapping(uint256 nonce => mapping(address identity => bool))) countedHolders;
@@ -187,7 +190,8 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
         return _getHolderLimitStorage().holderLimit[_compliance][getNonce(_compliance)];
     }
 
-    /// @dev How many identities own the token of `_compliance`, or are promised some by an open validation.
+    /// @dev How many identities own the token of `_compliance`, or are promised some by an open validation. One whose
+    ///  promise was discarded stays counted until its next movement.
     /// @param _compliance compliance to look up
     /// @return number of identities that take a place under the cap
     function holderCountOf(address _compliance) public view returns (uint256) {
@@ -221,7 +225,7 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
     ///  position, rather than adding and subtracting amounts, keeps the count right after a zero-amount movement.
     ///
     ///  An identity that sold everything keeps its place while an open validation still promises it tokens: nothing
-    ///  can refuse that settlement. No module is told about a discard, so the place is freed by the next movement of
+    ///  can refuse that settlement. No module is told when a validation is discarded or resolved by hand, so the place is freed by the next movement of
     ///  that identity, a zero-amount transfer included.
     function _updateHolder(address _identity) private {
         if (_identity == address(0)) return;

@@ -442,7 +442,7 @@ contract CheckpointModuleTest is ModuleSuiteTest {
         assertEq(_supplyAtTimestamp(burnedAt), 100);
     }
 
-    /// @notice What was saved under the first binding must not answer for the second.
+    /// @notice The burn between the two bindings was missed: the new history starts from the supply it finds.
     function test_totalSupplyAtTimestamp_Success_WhenMintedAfterASecondBinding() public {
         _mint(alice, 1);
         _nextBlock();
