@@ -283,12 +283,43 @@ contract HolderLimitModuleTest is ModuleSuiteTest {
         assertFalse(holderLimitModule.isHolder(address(boundCompliance), address(aliceIdentity)));
     }
 
-    /// @notice The recipient sold everything after the validation was issued. The satellite executed it anyway.
-    function test_handleSettlement_Success_WhenTheRecipientHadLeftMeanwhile() public {
+    /// @notice An open validation keeps the recipient's place, sold out or not: nobody else can take it.
+    function test_handleSettlement_Success_WhenTheRecipientSoldEverythingMeanwhile() public {
         _bindWithLimit(HOLDER_LIMIT);
         _fundAliceSatellite(100);
         _mint(bob, 1);
         uint256 validationId = _issueAliceToBob(1, 50);
+
+        _expectTransferRefused(bob, charlie, 1);
+        _transfer(bob, alice, 1);
+        _expectMintRefused(charlie, 1);
+        _settleAliceToBob(validationId, 50);
+
+        assertEq(_holderCount(), HOLDER_LIMIT);
+    }
+
+    /// @notice No module is told about a discard: a zero-amount transfer gives the place back.
+    function test_discardExpiredValidations_Success_WhenAZeroTransferFreesThePlace() public {
+        _bindWithLimit(HOLDER_LIMIT);
+        _fundAliceSatellite(100);
+        _mint(bob, 1);
+        uint256 validationId = _issueAliceToBob(1, 50);
+        _transfer(bob, alice, 1);
+        _discardAfterExpiry(validationId);
+        assertEq(_holderCount(), 2);
+
+        _transfer(bob, bob, 0);
+
+        assertEq(_holderCount(), 1);
+    }
+
+    /// @notice The satellite executed it before the discard, and Bob's place was given away since.
+    function test_handleSettlement_Success_WhenALateOnePassesTheLimit() public {
+        _bindWithLimit(HOLDER_LIMIT);
+        _fundAliceSatellite(100);
+        _mint(bob, 1);
+        uint256 validationId = _issueAliceToBob(1, 50);
+        _discardAfterExpiry(validationId);
         _transfer(bob, charlie, 1);
 
         _settleAliceToBob(validationId, 50);
@@ -318,7 +349,60 @@ contract HolderLimitModuleTest is ModuleSuiteTest {
         }
     }
 
+    /// @notice Whatever investors do while validations open and settle, the holders never pass the limit. No agent forces
+    ///         a movement here, and no validation settles after a discard: those two may pass it.
+    function testFuzz_holders_StayWithinTheLimit(uint256[16] memory seeds) public {
+        _bindWithLimit(HOLDER_LIMIT);
+        _fundAliceSatellite(1000);
+        _mint(bob, 100);
+        address[3] memory wallets = [alice, bob, charlie];
+        uint256 openValidation;
+        for (uint256 i = 0; i < seeds.length; i++) {
+            address from = wallets[seeds[i] % 3];
+            address to = wallets[(seeds[i] >> 8) % 3];
+            uint256 action = (seeds[i] >> 16) % 5;
+            uint256 balance = token.balanceOf(from);
+            bool hasOpenValidation = openValidation != 0;
+
+            if (action == 0) _tryMint(to, 10);
+            if (action == 1) _burn(from, balance);
+            if (action == 2) _tryTransfer(from, to, balance);
+            if (action == 3 && hasOpenValidation) {
+                _settleAliceToBob(openValidation, 1);
+                openValidation = 0;
+            }
+            if (action == 4 && !hasOpenValidation) openValidation = _tryIssueAliceToBob();
+
+            assertLe(_holdersOnTheLedger(), HOLDER_LIMIT, "holders");
+            assertGe(_holderCount(), _holdersOnTheLedger(), "every holder is counted");
+        }
+    }
+
     // ==== Helpers ====
+
+    /// @dev Mints unless the limit refuses it.
+    function _tryMint(address to, uint256 amount) private {
+        vm.prank(agent);
+        try token.mint(to, amount) { }
+        catch (bytes memory reason) {
+            assertEq(bytes4(reason), ERC3643ErrorsLib.ComplianceNotFollowed.selector, "refused by the limit only");
+        }
+    }
+
+    /// @dev Transfers unless the limit refuses it.
+    function _tryTransfer(address from, address to, uint256 amount) private {
+        vm.prank(from);
+        try token.transfer(to, amount) { }
+        catch (bytes memory reason) {
+            assertEq(bytes4(reason), ERC3643ErrorsLib.ComplianceNotFollowed.selector, "refused by the limit only");
+        }
+    }
+
+    /// @dev Issues unless Bob owns nothing. Returns 0 when it was refused.
+    function _tryIssueAliceToBob() private returns (uint256) {
+        bool isBobAHolder = holderLimitModule.isHolder(address(boundCompliance), address(bobIdentity));
+        return isBobAHolder ? _issueAliceToBob(1, 1) : 0;
+    }
 
     function _bindWithLimit(uint256 limit) private {
         _bindModuleWith(abi.encodeCall(HolderLimitModule.setHolderLimit, (limit)));

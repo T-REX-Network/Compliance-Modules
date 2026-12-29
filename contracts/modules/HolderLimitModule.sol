@@ -76,12 +76,13 @@ import {
 /// number of wallets and chains they hold on.
 ///
 /// The module keeps the count, so it must see every movement from the first mint: it binds only while the token has
-/// no supply.
+/// no supply. Removing it from a circulating token is final for the same reason.
 ///
 /// A cross-chain validation toward an identity that owns nothing is refused. The satellite executes it later, and
 /// nothing on the ledger counts the new holders that open validations would add, so several could pass the cap
-/// together. A new investor enters on this chain. The count can still pass the cap through what no rule may refuse:
-/// a forced transfer, or the settlement of a validation whose recipient sold everything in the meantime.
+/// together. A new investor enters on this chain. A holder who sells everything while an open validation still
+/// promises them tokens keeps their place. The count can still pass the cap through what no rule may refuse: a
+/// forced transfer, or a settlement that lands after its validation was discarded.
 contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
     /// @dev Emitted when the cap of a compliance changes.
@@ -94,7 +95,7 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
         /// The cap per compliance, scoped by the bind nonce so an unbind discards it. Zero means the cap was never
         /// set, which refuses every new holder: bind with `addAndSetModule`.
         mapping(address compliance => mapping(uint256 nonce => uint256)) holderLimit;
-        /// How many identities own the token.
+        /// How many identities own the token, or are promised some by an open validation.
         mapping(address compliance => mapping(uint256 nonce => uint256)) holderCount;
         /// The identities the count includes.
         mapping(address compliance => mapping(uint256 nonce => mapping(address identity => bool))) countedHolders;
@@ -181,12 +182,14 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
 
     /// @dev The cap configured for `_compliance`.
     /// @param _compliance compliance to look up
+    /// @return largest number of identities that may own the token
     function holderLimitOf(address _compliance) public view returns (uint256) {
         return _getHolderLimitStorage().holderLimit[_compliance][getNonce(_compliance)];
     }
 
-    /// @dev How many identities own the token of `_compliance`.
+    /// @dev How many identities own the token of `_compliance`, or are promised some by an open validation.
     /// @param _compliance compliance to look up
+    /// @return number of identities that take a place under the cap
     function holderCountOf(address _compliance) public view returns (uint256) {
         return _getHolderLimitStorage().holderCount[_compliance][getNonce(_compliance)];
     }
@@ -194,6 +197,7 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
     /// @dev Whether `_identity` is counted as a holder.
     /// @param _compliance compliance to look up
     /// @param _identity ONCHAINID to look up
+    /// @return true when the identity takes a place under the cap
     function isHolder(address _compliance, address _identity) public view returns (bool) {
         return _getHolderLimitStorage().countedHolders[_compliance][getNonce(_compliance)][_identity];
     }
@@ -215,22 +219,28 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
 
     /// @dev Counts `_identity` in or out when what the ledger says differs from what was counted. Reading the
     ///  position, rather than adding and subtracting amounts, keeps the count right after a zero-amount movement.
+    ///
+    ///  An identity that sold everything keeps its place while an open validation still promises it tokens: nothing
+    ///  can refuse that settlement. No module is told about a discard, so the place is freed by the next movement of
+    ///  that identity, a zero-amount transfer included.
     function _updateHolder(address _identity) private {
         if (_identity == address(0)) return;
 
         HolderLimitStorage storage $ = _getHolderLimitStorage();
         uint256 nonce = getNonce(msg.sender);
-        bool ownsTokens = IComplianceLedger(msg.sender).positionOf(_identity) != 0;
+        IComplianceLedger ledger = IComplianceLedger(msg.sender);
+        bool holdsAPlace = ledger.positionOf(_identity) != 0 || ledger.pendingInOf(_identity) != 0;
         bool isCounted = $.countedHolders[msg.sender][nonce][_identity];
-        if (ownsTokens == isCounted) return;
+        if (holdsAPlace == isCounted) return;
 
-        $.countedHolders[msg.sender][nonce][_identity] = ownsTokens;
-        if (ownsTokens) $.holderCount[msg.sender][nonce]++;
+        $.countedHolders[msg.sender][nonce][_identity] = holdsAPlace;
+        if (holdsAPlace) $.holderCount[msg.sender][nonce]++;
         else $.holderCount[msg.sender][nonce]--;
     }
 
     /// @dev At the cap, a holder may still sell everything to one new investor: one leaves as the other enters. Not
-    ///  when the count is already over the cap, where every departure has to bring it down.
+    ///  when the count is already over the cap, where every departure has to bring it down, nor when an open
+    ///  validation will bring the sender back.
     function _senderLeavesTheirPlace(TransferContext calldata _ctx) private view returns (bool) {
         bool isMint = _ctx.fromIdentity == address(0);
         if (isMint) return false;
@@ -238,7 +248,11 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
         bool overTheLimit = holderCountOf(_ctx.compliance) > holderLimitOf(_ctx.compliance);
         if (overTheLimit) return false;
 
-        return _ctx.amountMax == IComplianceLedger(_ctx.compliance).positionOf(_ctx.fromIdentity);
+        IComplianceLedger ledger = IComplianceLedger(_ctx.compliance);
+        bool isPromisedTokens = ledger.pendingInOf(_ctx.fromIdentity) != 0;
+        if (isPromisedTokens) return false;
+
+        return _ctx.amountMax == ledger.positionOf(_ctx.fromIdentity);
     }
 
     /// @dev Resolves the ERC-7201 namespaced storage of this module.
