@@ -349,8 +349,8 @@ contract HolderLimitModuleTest is ModuleSuiteTest {
         }
     }
 
-    /// @notice Whatever investors do while validations open and settle, the holders never pass the limit. No agent forces
-    ///         a movement here, and no validation settles after a discard: those two may pass it.
+    /// @notice Whatever investors do while validations open and settle, the holders never pass the limit. No agent
+    ///         forces a movement here, and no validation settles after a discard: those two may pass it.
     function testFuzz_holders_StayWithinTheLimit(uint256[16] memory seeds) public {
         _bindWithLimit(HOLDER_LIMIT);
         _fundAliceSatellite(1000);

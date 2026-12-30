@@ -82,8 +82,8 @@ import { ICheckpointModule } from "../interfaces/ICheckpointModule.sol";
 ///
 /// Taking a checkpoint writes one record, whatever the number of holders. The position an identity had is saved
 /// on its first movement after the checkpoint; until then its position on the ledger is still the answer. The same
-/// is done for every block with a movement, and for the supply on every block with a mint or a burn, so both can also be
-/// read at any past timestamp. That history costs storage on every transfer, checkpoint or not.
+/// is done for every block with a movement, and for the supply on every block with a mint or a burn, so both can also
+/// be read at any past timestamp. That history costs storage on every transfer, checkpoint or not.
 ///
 /// It refuses no movement, as long as the supply fits in 208 bits. Positions are per identity: a recovery to another
 /// wallet of the investor changes nothing, and tokens in flight between chains count for the sender until the

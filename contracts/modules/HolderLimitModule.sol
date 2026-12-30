@@ -225,8 +225,8 @@ contract HolderLimitModule is AbstractModuleUpgradeable, AccessManagedOwnableUpg
     ///  position, rather than adding and subtracting amounts, keeps the count right after a zero-amount movement.
     ///
     ///  An identity that sold everything keeps its place while an open validation still promises it tokens: nothing
-    ///  can refuse that settlement. No module is told when a validation is discarded or resolved by hand, so the place is freed by the next movement of
-    ///  that identity, a zero-amount transfer included.
+    ///  can refuse that settlement. No module is told when a validation is discarded or resolved by hand, so the
+    ///  place is freed by the next movement of that identity, a zero-amount transfer included.
     function _updateHolder(address _identity) private {
         if (_identity == address(0)) return;
 
