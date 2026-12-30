@@ -122,9 +122,13 @@ One context, one convention, everywhere. A mint has no sender, so `fromIdentity`
 a burn has no recipient, so `toIdentity` and `toWallet` are zero. A `TRACKER` reads that, and `kind`, to
 tell every movement apart, which is why it needs one function and not three.
 
-A recipient that resolves to no identity is refused before any rule is asked, whenever a rule is bound. A
-distribution rule keys on the identity and would read a zero one as a burn, so the tokens would land where
-no cap could reach them. Only a token whose registry has eligibility checks disabled can get that far.
+A recipient with no active identity is refused before any rule is asked, even when the registry has its
+eligibility checks disabled. A distribution rule keys on the identity and would read a zero one as a burn, so
+the tokens would land where no cap could reach them.
+
+A sender can have none: with no rule bound, anyone may send a zero amount. A `TRACKER` is then told of a zero
+`fromIdentity` next to a `fromWallet` that is not zero. Read the wallet, not the identity, to tell a mint or a
+burn.
 
 ## Two rules a module must follow
 
