@@ -37,8 +37,9 @@ bracket_spacing = true
 [profile.default.lint]
 lint_on_build = true
 ignore = ["test/**/*.sol"]
-# Same exclusions as T-REX, whose naming the modules follow.
-exclude_lints = ["mixed-case-function", "mixed-case-variable", "pascal-case-struct"]
+# The first three are the exclusions of T-REX, whose naming the modules follow. `block-timestamp` warns that a validator
+# can shift the time by a few seconds: that changes nothing for a lock, a window or a record date.
+exclude_lints = ["mixed-case-function", "mixed-case-variable", "pascal-case-struct", "block-timestamp"]
 
 [soldeer]
 # remappings.txt is written by hand: it also redirects the root-relative imports inside the T-REX

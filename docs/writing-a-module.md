@@ -81,7 +81,8 @@ asked about those two, so a `RULE` only ever sees `TRANSFER`, `MINT` and `CROSS_
 `DELEGATION` is a holder moving native balance onto a satellite wallet of the same identity, reported with
 `fromWallet == toWallet`, both the native wallet, and no rule asked: location changes, ownership does not, and the
 position does not move. A tracker of the investor's own activity leaves it out like `FORCED_TRANSFER` and
-`RECOVERY`; a holder count sees no change of ownership.
+`RECOVERY`; a holder count sees no change of ownership. A module that has to stop a delegation is a `TRACKER` that
+reverts on it, as `IdentityBlocklistModule` does.
 
 The way back, a recall answered by a satellite's burn proof, is not a movement and no module is told. Before the
 credit lands the token calls `syncOwner(nativeWallet)`, which settles who owns that wallet: an empty wallet the
@@ -121,15 +122,20 @@ One context, one convention, everywhere. A mint has no sender, so `fromIdentity`
 a burn has no recipient, so `toIdentity` and `toWallet` are zero. A `TRACKER` reads that, and `kind`, to
 tell every movement apart, which is why it needs one function and not three.
 
-A recipient that resolves to no identity is refused before any rule is asked, whenever a rule is bound. A
-distribution rule keys on the identity and would read a zero one as a burn, so the tokens would land where
-no cap could reach them. Only a token whose registry has eligibility checks disabled can get that far.
+A recipient with no active identity is refused before any rule is asked, even when the registry has its
+eligibility checks disabled. A distribution rule keys on the identity and would read a zero one as a burn, so
+the tokens would land where no cap could reach them.
+
+A sender can have none: with no rule bound, anyone may send a zero amount. A `TRACKER` is then told of a zero
+`fromIdentity` next to a `fromWallet` that is not zero. Read the wallet, not the identity, to tell a mint or a
+burn.
 
 ## Two rules a module must follow
 
 **A module never calls another module.** It talks to the compliance and to the token's identity registry,
-and nothing else. A module that needs a fact nobody publishes keeps it itself, in its own storage, and
-updates it in its tracker actions.
+and nothing else, except for two reads: the token's `totalSupply`, which the compliance does not publish, and
+the AccessManager of the compliance, when one of its functions has a role of its own. A module that needs a
+fact nobody publishes keeps it itself, in its own storage, and updates it in its tracker actions.
 
 **Record before you call out.** A module that keeps a counter must write it before any external call and
 rely on the transaction reverting to undo it. The token guards its own reentrancy; that guard does not
