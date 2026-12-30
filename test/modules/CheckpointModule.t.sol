@@ -67,6 +67,7 @@ import { Token } from "@trex/contracts/token/Token.sol";
 import { ICheckpointModule } from "contracts/interfaces/ICheckpointModule.sol";
 import { CheckpointModule } from "contracts/modules/CheckpointModule.sol";
 
+import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { IERC165 } from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
@@ -457,6 +458,28 @@ contract CheckpointModuleTest is ModuleSuiteTest {
 
         assertEq(_supplyAtTimestamp(newStart), 101);
         assertEq(_supplyAtTimestamp(mintedAt), 110);
+    }
+
+    /// @notice A wallet with no identity moves tokens, not the supply: only the zero wallet is a mint or a burn.
+    function test_totalSupplyAtTimestamp_Success_WhenAWalletHasNoIdentity() public {
+        IIdentity noIdentity = IIdentity(address(0));
+        IModule.TransferContext memory fromStranger = _context(noIdentity, aliceIdentity, 10, MovementKindLib.TRANSFER);
+        fromStranger.fromWallet = bytes32(uint256(3));
+        IModule.TransferContext memory toStranger = _context(aliceIdentity, noIdentity, 10, MovementKindLib.TRANSFER);
+        toStranger.toWallet = bytes32(uint256(3));
+        _takeCheckpoint();
+        uint256 start = block.timestamp;
+
+        uint256 middle = _nextBlock();
+        vm.startPrank(address(boundCompliance));
+        checkpointModule.afterTransfer(fromStranger);
+        _nextBlock();
+        checkpointModule.afterTransfer(toStranger);
+        vm.stopPrank();
+        _nextBlock();
+
+        assertEq(_supplyAtTimestamp(start), 150, "before the first");
+        assertEq(_supplyAtTimestamp(middle), 150, "before the second");
     }
 
     function test_supplyAndPositions_Success_WhenACouponIsPaidFromATimestamp() public {

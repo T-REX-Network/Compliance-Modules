@@ -324,10 +324,11 @@ contract CheckpointModule is ICheckpointModule, AbstractModuleUpgradeable, Acces
     }
 
     /// @dev Saves the supply before a mint or a burn, the only movements that change it. The token has already counted
-    ///  the movement when it calls the compliance.
+    ///  the movement when it calls the compliance. The zero wallet tells a mint or a burn, not the zero identity: a
+    ///  wallet can have none.
     function _saveSupplyBefore(TransferContext calldata _context) private {
-        bool isMint = _context.fromIdentity == address(0);
-        bool isBurn = _context.toIdentity == address(0);
+        bool isMint = _context.fromWallet == bytes32(0);
+        bool isBurn = _context.toWallet == bytes32(0);
         bool supplyUnchanged = !isMint && !isBurn;
         if (supplyUnchanged) return;
 
